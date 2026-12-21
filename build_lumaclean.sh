@@ -20,6 +20,7 @@ swiftc -target "${BUILD_ARCH}-apple-macos14.0" \
   Sources/LumaCleanCore/Security/FileOperations.swift \
   Sources/LumaCleanCore/Security/DeletionScope.swift \
   Sources/LumaCleanCore/Common/ScanDiagnostics.swift \
+  Sources/LumaCleanCore/Common/FastScanner.swift \
   Sources/LumaCleanCore/Storage/SettingsManager.swift \
   Sources/LumaCleanCore/Storage/AuditLogger.swift \
   Sources/LumaCleanCore/Common/Localization.swift \

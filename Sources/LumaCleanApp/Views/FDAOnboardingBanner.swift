@@ -203,6 +203,22 @@ public struct ScanStatusBanner: View {
     @ObservedObject var theme = AppTheme.shared
     @State private var expanded = false
 
+    /// Agrupa las rutas sin leer por zona (p. ej. «~/Library/Containers») para no mostrar cientos de líneas.
+    private var groupedIssues: [(zone: String, count: Int)] {
+        let home = NSHomeDirectory()
+        var counts: [String: Int] = [:]
+        for issue in viewModel.currentScanIssues {
+            var path = issue.path
+            if path.hasPrefix("/System/Volumes/Data") { path = String(path.dropFirst("/System/Volumes/Data".count)) }
+            if path.hasPrefix(home) { path = "~" + path.dropFirst(home.count) }
+            let parts = path.split(separator: "/").map(String.init)
+            let depth = path.hasPrefix("~") ? (parts.count > 1 && parts[1] == "Library" ? 3 : 2) : 3
+            let zone = (path.hasPrefix("~") ? "" : "/") + parts.prefix(depth).joined(separator: "/")
+            counts[zone, default: 0] += 1
+        }
+        return counts.map { (zone: $0.key, count: $0.value) }.sorted { $0.count > $1.count }
+    }
+
     public var body: some View {
         if let summary = viewModel.scanSummaries[viewModel.selectedTab] {
             let partial = !viewModel.currentScanIssues.isEmpty
@@ -216,7 +232,7 @@ public struct ScanStatusBanner: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     if partial {
-                        Button(expanded ? "Ocultar \(viewModel.currentScanIssues.count) rutas" : "Ver \(viewModel.currentScanIssues.count) rutas omitidas") { expanded.toggle() }
+                        Button(expanded ? "Ocultar detalle" : "Ver detalle (\(viewModel.currentScanIssues.count))") { expanded.toggle() }
                             .buttonStyle(LumaSecondaryButtonStyle())
                         if viewModel.missingPermissions.isEmpty {
                             Button("Revisar permisos") { viewModel.openSystemSettings(for: "fda") }
@@ -226,17 +242,26 @@ public struct ScanStatusBanner: View {
                 }
                 if partial && expanded {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(viewModel.currentScanIssues) { issue in
-                                Text("\(issue.path)\n\(issue.reason)")
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundColor(theme.textMuted)
-                                    .textSelection(.enabled)
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(groupedIssues, id: \.zone) { group in
+                                HStack(spacing: 8) {
+                                    Text(group.zone)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundColor(theme.textPrimary)
+                                    Spacer()
+                                    Text(group.count == 1 ? "1 carpeta" : "\(group.count) carpetas")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(theme.textMuted)
+                                }
                             }
+                            Text("Las carpetas de aplicaciones (Containers) y de otros usuarios se leen al conceder Acceso total al disco. Las del sistema, protegidas por macOS, no se pueden leer nunca y no cuentan aquí.")
+                                .font(.system(size: 11))
+                                .foregroundColor(theme.textMuted)
+                                .padding(.top, 4)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxHeight: 140)
+                    .frame(maxHeight: 160)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

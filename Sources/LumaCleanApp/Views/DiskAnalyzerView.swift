@@ -89,31 +89,15 @@ public struct DiskAnalyzerView: View {
             .padding(.top, 18)
             .padding(.bottom, 10)
             
-            // Aviso de carpetas protegidas sin Acceso Total al Disco (FDA)
-            if !viewModel.analyzerUnreadablePaths.isEmpty {
-                HStack(spacing: 12) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundColor(theme.statusWarning)
-                    Text("Se detectaron \(viewModel.analyzerUnreadablePaths.count) carpetas protegidas del sistema que no se pudieron leer por permisos.")
-                        .font(.system(size: 11))
-                        .foregroundColor(theme.textPrimary)
-                    Spacer()
-                    Button("Abrir Ajustes de Privacidad") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }
-                    .buttonStyle(LumaSecondaryButtonStyle())
+            if viewModel.isDiskDrilling {
+                ProgressView()
+                    .progressViewStyle(.linear)
                     .tint(theme.accentLilac)
-                    .font(.system(size: 11))
-                }
-                .padding(10)
-                .background(theme.statusWarning.opacity(0.12))
-                .cornerRadius(8)
-                .padding(.horizontal, 24)
-                .padding(.bottom, 8)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 6)
+                    .accessibilityLabel("Examinando la carpeta")
             }
-            
+
             Divider()
                 .background(theme.borderSubtle)
             

@@ -179,6 +179,7 @@ public final class LumaCleanViewModel: ObservableObject {
     @Published public var isTreemapView: Bool = true
     @Published public var selectedDiskPreset: DiskAnalysisPreset = .fullVolume
     @Published public var analyzerUnreadablePaths: [String] = []
+    @Published public var isDiskDrilling = false
     
     // MARK: - Privacy State
     @Published public var privacyItems: [LumaPrivacyItem] = []
@@ -1257,7 +1258,9 @@ self.showAlert = true
         let parent = currentFolderNode?.id
         scanSummaries[.diskAnalyzer] = "Examinando \(node.name)…"
         scanTasks[.diskAnalyzer]?.cancel()
+        isDiskDrilling = true
         scanTasks[.diskAnalyzer] = Task {
+            defer { self.isDiskDrilling = false }
             let engine = DiskAnalyzerEngine()
             let loaded = await engine.analyze(rootURL: node.url, maxDepth: 1) { _, _ in }
             guard !Task.isCancelled, self.currentFolderNode?.id == parent else { return }

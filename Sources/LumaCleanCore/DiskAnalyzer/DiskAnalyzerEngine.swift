@@ -86,28 +86,24 @@ public final class DiskAnalyzerEngine {
     
     public init() {}
     
+    private lazy var criticalPaths: [String] = {
+        let home = fileManager.homeDirectoryForCurrentUser
+        return ["Documents", "Desktop", "Pictures", "Library", "Downloads", "Movies", "Music"].map {
+            SecurityGuard.canonicalPath(home.appendingPathComponent($0, isDirectory: true))
+        }
+    }()
+
     /// Comprueba si la ruta es una carpeta crítica de usuario que jamás debe eliminarse como raíz
     public func isCriticalUserFolder(url: URL) -> Bool {
-        let home = fileManager.homeDirectoryForCurrentUser
-        let criticalPaths: [URL] = [
-            home.appendingPathComponent("Documents", isDirectory: true),
-            home.appendingPathComponent("Desktop", isDirectory: true),
-            home.appendingPathComponent("Pictures", isDirectory: true),
-            home.appendingPathComponent("Library", isDirectory: true),
-            home.appendingPathComponent("Downloads", isDirectory: true),
-            home.appendingPathComponent("Movies", isDirectory: true),
-            home.appendingPathComponent("Music", isDirectory: true)
-        ]
-        
-        // Rutas canónicas: en "Todo el volumen" llegan con el prefijo /System/Volumes/Data.
-        let path = SecurityGuard.canonicalPath(url)
-        let prefix = path == "/" ? "/" : path + "/"
-        return criticalPaths.contains {
-            let critical = SecurityGuard.canonicalPath($0)
-            return path == critical || critical.hasPrefix(prefix)
-        }
+        isCritical(canonical: SecurityGuard.canonicalPath(url))
     }
-    
+
+    private func isCritical(canonical path: String) -> Bool {
+        // En "Todo el volumen" las rutas llegan con el prefijo /System/Volumes/Data; ya vienen canónicas.
+        let prefix = path == "/" ? "/" : path + "/"
+        return criticalPaths.contains { path == $0 || $0.hasPrefix(prefix) }
+    }
+
     public func analyze(
         rootURL: URL? = nil,
         maxDepth: Int = 3,
@@ -118,90 +114,90 @@ public final class DiskAnalyzerEngine {
         let root = rootURL ?? (fileManager.fileExists(atPath: "/System/Volumes/Data") ?
             URL(fileURLWithPath: "/System/Volumes/Data", isDirectory: true) :
             URL(fileURLWithPath: "/", isDirectory: true))
-        
-        let result = await analyzeNode(url: root, depth: 0, maxDepth: maxDepth, progress: progress)
-        unreadablePaths = diagnostics.issues.map { $0.path }
-        return result
+
+        var info = stat()
+        let device: Int32? = lstat(root.path, &info) == 0 ? info.st_dev : nil
+        let context = ScanContext(diagnostics: diagnostics, settings: SettingsManager.shared.settings, rootDevice: device)
+        let result = await analyzeNode(url: root, depth: 0, maxDepth: maxDepth, context: context, progress: progress)
+        unreadablePaths = diagnostics.issues.filter { $0.accessDenied }.map { $0.path }
+        return Task.isCancelled ? nil : result
     }
-    
+
+    /// Archivos sueltos menores de este tamaño suman al total de su carpeta pero no se listan uno a uno.
+    private static let minimumListedFileBytes: Int64 = 1_048_576
+
     private func analyzeNode(
         url: URL,
         depth: Int,
         maxDepth: Int,
+        context: ScanContext,
         progress: @escaping (String, Double) -> Void
     ) async -> LumaDiskNode? {
-        if Task.isCancelled || SecurityGuard.excludedFromScan(url, settings: SettingsManager.shared.settings) { return nil }
-        
-        let isCritical = isCriticalUserFolder(url: url)
-        let values: URLResourceValues
-        do { values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .fileAllocatedSizeKey, .fileSizeKey]) }
-        catch {
-            diagnostics.record(url, error)
-            return LumaDiskNode(url: url, sizeBytes: 0, isDirectory: true, isPermissionDenied: true)
+        let path = url.path
+        if Task.isCancelled || context.isExcluded(path) { return nil }
+        let canonical = SecurityGuard.canonicalPath(url)
+        let critical = isCritical(canonical: canonical)
+        if depth <= 1 { progress("Examinando \(path)...", 0.5) }
+
+        // Último nivel visible: se mide el contenido completo sin crear nodos.
+        if depth >= maxDepth {
+            let denied = context.diagnostics.issues.count
+            let size = context.directorySize(path)
+            let blocked = context.diagnostics.issues.count > denied && size == 0
+            return LumaDiskNode(url: url, sizeBytes: size, isDirectory: true, isCriticalFolder: critical, isPermissionDenied: blocked)
         }
-        if values.isSymbolicLink == true {
-            return LumaDiskNode(url: url, sizeBytes: 0, isDirectory: false, isCriticalFolder: true)
-        }
-        if values.isDirectory != true {
-            return LumaDiskNode(url: url, sizeBytes: Int64(values.fileAllocatedSize ?? values.fileSize ?? 0), isDirectory: false, isCriticalFolder: isCritical)
-        }
-        if depth <= 1 {
-            progress("Examinando \(url.path)...", 0.5)
-        }
-        
-        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .fileSizeKey, .isDirectoryKey]
-        
-        let contents: [URL]
-        do { contents = try fileManager.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: []) }
-        catch {
-            diagnostics.record(url, error)
-            // Error de lectura / Permiso TCC no concedido
-            let path = url.path
-            unreadablePaths.append(path)
-            return LumaDiskNode(
-                url: url,
-                sizeBytes: 0,
-                isDirectory: true,
-                children: [],
-                percentage: 0.0,
-                isCriticalFolder: isCritical,
-                isPermissionDenied: true
-            )
-        }
-        
-        var childNodes: [LumaDiskNode] = []
-        var totalFolderSize: Int64 = 0
-        
-        for item in contents {
-            if Task.isCancelled { return nil }
-            if depth < maxDepth {
-                if let child = await analyzeNode(url: item, depth: depth + 1, maxDepth: maxDepth, progress: progress) {
-                    childNodes.append(child)
-                    totalFolderSize += child.sizeBytes
+
+        var files: [LumaDiskNode] = []
+        var directories: [URL] = []
+        var smallFilesTotal: Int64 = 0
+        let failure = BulkDirectory.read(path) { entry in
+            switch entry.kind {
+            case .regular:
+                if entry.linkCount > 1 && !context.firstSight(device: entry.device, fileID: entry.fileID) { return }
+                if entry.allocatedSize >= Self.minimumListedFileBytes {
+                    files.append(LumaDiskNode(url: url.appendingPathComponent(entry.name), sizeBytes: entry.allocatedSize, isDirectory: false))
+                } else {
+                    smallFilesTotal += entry.allocatedSize
                 }
-            } else {
-                totalFolderSize += FileInventory.size(item, diagnostics: diagnostics)
+            case .directory:
+                if let root = context.rootDevice, entry.device != root { return }
+                directories.append(url.appendingPathComponent(entry.name, isDirectory: true))
+            default:
+                return
             }
         }
-        
-        if totalFolderSize > 0 {
-            for i in 0..<childNodes.count {
-                childNodes[i].percentage = Double(childNodes[i].sizeBytes) / Double(totalFolderSize)
-            }
+        if failure != 0 {
+            context.record(path: path, errno: failure)
+            return LumaDiskNode(url: url, sizeBytes: 0, isDirectory: true, isCriticalFolder: critical, isPermissionDenied: failure == EPERM || failure == EACCES)
         }
-        
-        let sortedChildren = childNodes.sorted { $0.sizeBytes > $1.sizeBytes }
+
+        // Las subcarpetas se miden en paralelo.
+        var childNodes = files
+        await withTaskGroup(of: LumaDiskNode?.self) { group in
+            for directory in directories {
+                group.addTask { [self] in
+                    await analyzeNode(url: directory, depth: depth + 1, maxDepth: maxDepth, context: context, progress: progress)
+                }
+            }
+            for await node in group { if let node { childNodes.append(node) } }
+        }
+        if Task.isCancelled { return nil }
+
+        let total = childNodes.reduce(smallFilesTotal) { $0 + $1.sizeBytes }
+        if total > 0 {
+            for index in childNodes.indices { childNodes[index].percentage = Double(childNodes[index].sizeBytes) / Double(total) }
+        }
         return LumaDiskNode(
             url: url,
-            sizeBytes: totalFolderSize,
+            sizeBytes: total,
             isDirectory: true,
-            children: sortedChildren,
+            children: childNodes.sorted { $0.sizeBytes > $1.sizeBytes },
             percentage: 1.0,
-            isCriticalFolder: isCritical,
+            isCriticalFolder: critical,
             isPermissionDenied: false
         )
     }
-    
+
     public func deleteItem(at url: URL, snapshot: FileSnapshot? = nil) async -> (success: Bool, message: String, sizeFreed: Int64) {
         let settings = SettingsManager.shared.settings
         let diagnostics = ScanDiagnostics()
