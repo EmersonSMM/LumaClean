@@ -1,0 +1,31 @@
+# macOS
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+
+# Swift / Build artifacts
+.build/
+.swiftpm/
+build/
+DerivedData/
+*.dSYM
+*.dylib
+*.swiftmodule
+*.swiftdoc
+*.swiftsourceinfo
+*.abi.json
+
+# App bundles & installers
+*.app/
+*.dmg
+*.dmg.sha256
+
+# Loose compiled helper binaries in repo root
+/main
+/generate_icon
+/generate_menu_icon
+
+# External cloned tool repo & scratch files
+/rea/
+/scratch/
