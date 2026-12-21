@@ -6,6 +6,8 @@ Corrección previa de la versión **1.1.1**. Corrección de acceso protegido en 
 
 **LumaClean** es una solución integral, nativa y de alto rendimiento para el mantenimiento, limpieza, optimización y auditoría de sistemas macOS. Ha sido construida enteramente en **Swift 6, SwiftUI y AppKit** mediante una **metodología clean-room**, con **código 100% original, sin dependencias externas pesadas, arquitectura de seguridad reforzada, persistencia en segundo plano de ultra bajo consumo y cero telemetría**.
 
+> **Estado (21-dic-2026):** el análisis completo de errores y el plan de robustez están en [docs/PLAN_ROBUSTEZ.md](docs/PLAN_ROBUSTEZ.md). Las fases 1–4 (pérdida de datos, resultados honestos, permisos, módulos) están implementadas y probadas con `./scripts/test.sh`. Los apartados «Verificación contra los Criterios de Aceptación» y la matriz de más abajo son **históricos**: describen lo que se pretendía en la versión 1.2.0 y no garantizan el comportamiento actual.
+
 La revisión técnica del 17 de noviembre de 2026 y las limitaciones pendientes están en [docs/REVISION_2026-11-17.md](docs/REVISION_2026-11-17.md). Las matrices históricas de abajo no sustituyen esa revisión.
 
 Los puntos 1, 2 y 4 ya tienen una entrega de correcciones, pruebas y límites documentados en [docs/CORRECCIONES_1_2_4.md](docs/CORRECCIONES_1_2_4.md). La programación realiza un escaneo para revisión y requiere confirmación para borrar. La activación real de permisos y del agente se hace desde Ajustes de la app instalada.
@@ -24,7 +26,8 @@ Los puntos 3 y 5 están documentados en [docs/CORRECCIONES_3_5.md](docs/CORRECCI
 2. **Seguridad Invariable (Zero-Trust File Operations):**
    - **Lista Negra del Sistema:** Verificación estricta mediante `SecurityGuard` antes de cualquier operación destructiva. Bloqueo absoluto de `/System`, `/usr`, `/bin`, `/sbin`, `/var`, `/private`, `/Library/Apple` y claves privadas (`~/.ssh`, `~/.gnupg`).
    - **Canonicidad de Rutas:** Resolución previa de enlaces simbólicos (`resolvingSymlinksInPath`) para neutralizar ataques de path traversal.
-   - **Invariante Criptográfico de Duplicados:** En cualquier grupo de duplicados, la copia sugerida permanece inmutablemente protegida (`isOriginal = true`). La interfaz y el motor impiden físicamente seleccionar todos los archivos de un grupo.
+   - **Duplicados prudentes:** nada llega preseleccionado; el botón «Marcar copias» propone qué quitar y siempre conserva una copia por grupo. Las áreas gestionadas por el sistema se omiten.
+   - **Alcance por módulo (`DeletionScope`):** cada módulo declara de dónde puede borrar; cualquier ruta fuera de ese alcance se rechaza aunque pase la lista negra.
    - **Destino Seguro por Defecto:** Toda operación de limpieza traslada los archivos a la Papelera de macOS (`FileManager.trashItem`). El borrado permanente requiere activación explícita en Ajustes y confirmación modal adicional.
    - **Modo Simulación (Dry-Run):** Permite evaluar el impacto exacto en almacenamiento y archivos afectados sin realizar ninguna mutación en disco.
    - **Auditoría Local y Exportación:** Registro persistente en `~/Library/Application Support/LumaClean/audit_log.json` de cada acción ejecutada, con opción directa de exportación a CSV. Cero telemetría.
@@ -95,11 +98,13 @@ Para que macOS registre permanentemente **LumaClean**, indexe su identificador e
    Si el permiso está pendiente, se despliega el banner informativo con el botón **"Abrir Ajustes"** (que conduce directo a `Privacidad y Seguridad > Acceso total al disco`) y el botón **"Comprobar"**.
 
 4. **Degradación Elegante:**
-   Si el usuario no otorga FDA, la app no se bloquea; simplemente omite las carpetas protegidas y continúa optimizando las rutas accesibles del usuario.
+   Si el usuario no otorga FDA, la app no se bloquea; omite las carpetas protegidas y lo dice (rutas omitidas, resultado parcial). `PermissionCenter` decide qué permiso necesita cada módulo: solo Smart Scan, Privacidad, Desinstalador, Analizador de Disco y Vaciar Papelera muestran el aviso de Acceso total al disco, con la opción «Continuar sin él».
+
+5. **Sin permisos que no usa:** Info.plist ya no declara AppleEvents, Fotos ni administración del sistema. La Papelera no se lee en segundo plano hasta terminar la bienvenida y tener el permiso; hay un botón «Revisar Papelera».
 
 ---
 
-## 📊 Matriz de Trazabilidad de Cambios
+## 📊 Matriz de Trazabilidad de Cambios (histórica, v1.2.0)
 
 A continuación se detalla la correspondencia entre los requerimientos solicitados, los archivos implementados o modificados y su estado:
 
@@ -120,7 +125,7 @@ A continuación se detalla la correspondencia entre los requerimientos solicitad
 
 ---
 
-## 🎯 Verificación contra los Criterios de Aceptación
+## 🎯 Verificación contra los Criterios de Aceptación (histórico, v1.2.0)
 
 1. **Criterio 1 (Reporte de RAM):** ✅ Verificado. Antes de liberar se guardan procesos y memoria residente; tras liberar se despliega `RAMReportModalView` con MB liberados por proceso y total, memoria antes vs después y procesos protegidos.
 2. **Criterio 2 (Refresco de Espacio en Disco):** ✅ Verificado. Tras cualquier limpieza, desinstalación o borrado, se actualiza inmediatamente `LumaDiskStats` y el tamaño de la Papelera. Temporizador periódico cada 5s activo.
@@ -157,9 +162,23 @@ El código fuente está **100% libre de comentarios `TODO` ocultos**. Las siguie
 
 ---
 
+## 🧪 Probar la app sin Xcode
+
+Con solo Command Line Tools la app no compila de forma normal (la macro `@State` necesita Xcode). Para probarla igualmente:
+
+```bash
+python3 scripts/prueba.py
+```
+
+Genera `build/prueba/LumaClean Prueba.app`, con otro identificador, datos aparte (`build/prueba/datos`) y **modo simulación activado**. No toca la copia instalada. Aun así, el modo simulación no cubre Vaciar DNS, Iniciar al arrancar ni la programación de revisiones. Se elimina borrando `build/prueba`.
+
+## 🚚 Distribución y firma
+
+Los paquetes locales se firman ad-hoc: macOS puede pedir de nuevo los permisos tras cada recompilación y Gatekeeper avisará. Para distribuir hay que configurar una identidad *Developer ID Application* y un perfil de `notarytool`, y ejecutar `./scripts/notarize_release.sh`. Sin esa identidad no se puede ofrecer una versión sin avisos.
+
 ## 🧪 Ejecutar la Suite de Pruebas
 
-Para validar todas las pruebas de seguridad e invariantes:
+Lo habitual es `./scripts/test.sh` (compila el núcleo y ejecuta todas las pruebas, incluidas las de pérdida de datos). Para ejecutar solo el binario ya compilado:
 
 ```bash
 test_data_dir=$(mktemp -d)

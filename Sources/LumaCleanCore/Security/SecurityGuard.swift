@@ -70,6 +70,12 @@ public enum SecurityGuard {
             // Seguridad e identidad
             "\(home)/.ssh",
             "\(home)/.gnupg",
+            "\(home)/.aws",
+            "\(home)/.config",
+            "\(home)/.kube",
+            "\(home)/.docker",
+            "\(home)/Library/Mail",
+            "\(home)/Library/Safari",
             "\(home)/.zshrc",
             "\(home)/.bashrc",
             "\(home)/.profile",
@@ -80,6 +86,17 @@ public enum SecurityGuard {
         ]
     }
     
+    /// Carpetas que organizan el sistema: se puede limpiar su contenido, nunca la carpeta entera.
+    private static var structuralFolders: Set<String> {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let user = ["Application Support", "Application Scripts", "Caches", "Containers", "Group Containers",
+                    "Preferences", "Logs", "LaunchAgents", "Developer", "Developer/Xcode", "Saved Application State",
+                    "HTTPStorages", "WebKit", "Cookies"].map { "\(home)/Library/\($0)" }
+        let shared = ["Application Support", "Caches", "Preferences", "Logs", "Logs/DiagnosticReports",
+                      "LaunchAgents", "LaunchDaemons", "PrivilegedHelperTools"].map { "/Library/\($0)" }
+        return Set(user + shared + ["\(home)/.Trash", "\(home)/Applications", "/Applications/Utilities", "/Users/Shared"])
+    }
+
     /// La raíz de datos APFS y sus firmlinks visibles representan los mismos archivos.
     public static func canonicalPath(_ url: URL) -> String {
         let path = url.standardizedFileURL.resolvingSymlinksInPath().path
@@ -87,6 +104,33 @@ public enum SecurityGuard {
         if path == data { return "/" }
         if path.hasPrefix(data + "/") { return String(path.dropFirst(data.count)) }
         return path
+    }
+
+    public static func isSymbolicLink(_ url: URL) -> Bool {
+        var info = stat()
+        return lstat(url.path, &info) == 0 && info.st_mode & S_IFMT == S_IFLNK
+    }
+
+    /// Ruta del elemento en sí: si es un enlace, donde está el enlace y no su destino.
+    public static func itemPath(_ url: URL) -> String {
+        guard isSymbolicLink(url) else { return canonicalPath(url) }
+        return (canonicalPath(url.deletingLastPathComponent()) as NSString).appendingPathComponent(url.lastPathComponent)
+    }
+
+    /// Exclusiones aplicadas al enlace; su destino no se toca al borrarlo.
+    public static func isExcludedLink(_ url: URL, list: [String]) -> Bool {
+        let paths = [url.standardizedFileURL.path, itemPath(url)]
+        return list.contains { item in
+            let expanded = (item.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
+            guard !expanded.isEmpty else { return false }
+            guard expanded.hasPrefix("/") else {
+                return paths.contains { $0.split(separator: "/").contains(Substring(expanded)) }
+            }
+            let entry = URL(fileURLWithPath: expanded)
+            return [entry.standardizedFileURL.path, itemPath(entry)].contains { excluded in
+                paths.contains { $0 == excluded || $0.hasPrefix(excluded + "/") }
+            }
+        }
     }
 
     /// Comprueba si una URL corresponde a una aplicación protegida de Apple
@@ -140,6 +184,11 @@ public enum SecurityGuard {
             return (false, "No se permite eliminar un directorio raíz de aplicaciones o volúmenes.")
         }
 
+        let parts = path.split(separator: "/")
+        if structuralFolders.contains(path) || (parts.first == "Volumes" && parts.count == 2) {
+            return (false, "Es una carpeta estructural o un volumen completo; solo se puede limpiar su contenido.")
+        }
+
         // 4. Verificar aplicaciones protegidas de Apple
         if isAppleSystemApp(url: canonicalURL) {
             return (false, "Aplicación protegida del sistema Apple: \(url.lastPathComponent)")
@@ -153,7 +202,9 @@ public enum SecurityGuard {
         }
         
         // 6. Verificar carpetas personales raíz y archivos de seguridad del usuario
-        for protectedPath in userProtectedPaths {
+        // Única excepción dentro de ~/Library/Safari: el historial, que limpia Privacidad.
+        let safariHistory = ["", "-wal", "-shm", "-journal"].map { "\(home)/Library/Safari/History.db" + $0 }
+        for protectedPath in userProtectedPaths where !(safariHistory.contains(path) && protectedPath == "\(home)/Library/Safari") {
             // No permitir borrar la carpeta raíz protegida en sí misma
             let protectedPath = URL(fileURLWithPath: protectedPath).resolvingSymlinksInPath().path
             let personalRoots = ["Documents", "Desktop", "Pictures", "Music", "Movies", "Downloads"]

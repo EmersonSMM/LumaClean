@@ -114,6 +114,9 @@ public final class LargeFilesEngine {
             do { resourceValues = try fileURL.resourceValues(forKeys: Set(keys)) }
             catch { diagnostics.record(fileURL, error); continue }
             if resourceValues.isVolume == true { enumerator.skipDescendants(); continue }
+            if resourceValues.isDirectory == true && DeletionScope.isManagedArea(fileURL, scanRoot: target) {
+                enumerator.skipDescendants(); continue
+            }
             guard resourceValues.isDirectory == false, resourceValues.isSymbolicLink != true else { continue }
             
             let size = Int64(resourceValues.totalFileAllocatedSize ?? resourceValues.fileSize ?? 0)
@@ -133,6 +136,6 @@ public final class LargeFilesEngine {
     
     public func delete(items: [LumaLargeFileItem]) async -> (cleanedBytes: Int64, errors: [String]) {
         let targets = items.filter { $0.isSelected }.map { FileOperationTarget(url: $0.url, size: $0.size, snapshot: $0.snapshot) }
-        return FileOperations.run(targets, module: "Archivos Grandes", settings: SettingsManager.shared.settings)
+        return FileOperations.run(targets, module: "Archivos Grandes", settings: SettingsManager.shared.settings, scope: .userFiles())
     }
 }

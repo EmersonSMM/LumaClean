@@ -169,7 +169,7 @@ public struct FlashCleanView: View {
             }
             
             Button("Cancelar Escaneo") {
-                viewModel.isJunkScanning = false
+                viewModel.resetSmartScanToIdle()
             }
             .buttonStyle(.bordered)
             .tint(theme.accentLilac)
@@ -211,7 +211,7 @@ public struct FlashCleanView: View {
                         .font(.system(size: 20, weight: .bold))
                         .foregroundColor(theme.textPrimary)
                     
-                    Text("Seleccionado: \(ByteCountFormatter.string(fromByteCount: viewModel.selectedJunkSize, countStyle: .file)) en \(viewModel.allJunkItemsFiltered.filter { $0.isSelected }.count) archivos")
+                    Text("Seleccionado: \(ByteCountFormatter.string(fromByteCount: viewModel.selectedJunkSize, countStyle: .file)) en \(viewModel.junkGroups.flatMap { $0.items }.filter { $0.isSelected }.count) elementos")
                         .font(.system(size: 13))
                         .foregroundColor(theme.textSecondary)
                 }
@@ -255,14 +255,11 @@ public struct FlashCleanView: View {
                         ForEach($viewModel.junkGroups) { $group in
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
-                                    Toggle("", isOn: $group.isSelected)
+                                    Toggle("", isOn: Binding(
+                                        get: { !group.items.isEmpty && group.items.allSatisfy { $0.isSelected } },
+                                        set: { value in for index in group.items.indices { group.items[index].isSelected = value } }))
                                         .toggleStyle(.checkbox)
-                                        .onChange(of: group.isSelected) { newValue in
-                                            for idx in 0..<group.items.count {
-                                                group.items[idx].isSelected = newValue
-                                            }
-                                        }
-                                    
+
                                     Image(systemName: group.category.iconName)
                                         .font(.system(size: 16))
                                         .foregroundColor(theme.accentLilac)
@@ -376,7 +373,7 @@ public struct FlashCleanView: View {
             }
             
             VStack(spacing: 8) {
-                Text(viewModel.dryRunMode ? "Simulación Finalizada" : "¡Purga Completada con Éxito!")
+                Text(viewModel.dryRunMode ? "Simulación Finalizada" : "Limpieza completada")
                     .font(.system(size: 26, weight: .bold, design: .rounded))
                     .foregroundColor(theme.textPrimary)
                 

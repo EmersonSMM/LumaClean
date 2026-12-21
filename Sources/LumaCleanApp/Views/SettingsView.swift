@@ -252,6 +252,13 @@ public struct SettingsView: View {
                                 viewModel.setHistoryRetentionDays(val)
                             }
                         }
+
+                        Divider().background(theme.borderSubtle)
+
+                        Toggle("Iniciar al arrancar el equipo", isOn: Binding(get: { viewModel.startAtLogin }, set: { _ in viewModel.toggleStartAtLogin() }))
+                        Toggle("Mostrar el icono en la barra de menú", isOn: Binding(get: { viewModel.showMenuBarIcon }, set: { viewModel.setShowMenuBarIcon($0) }))
+                        Toggle("Seguir en la barra de menú al cerrar la ventana", isOn: Binding(get: { viewModel.keepAliveInBackground }, set: { _ in viewModel.toggleKeepAliveInBackground() }))
+                            .disabled(!viewModel.showMenuBarIcon)
                     }
                     .padding(14)
                     .background(theme.backgroundCard)
@@ -531,7 +538,7 @@ public struct SettingsView: View {
         .alert(isPresented: $showResetConfirm) {
             Alert(
                 title: Text("Restablecer Valores por Defecto"),
-                message: Text("¿Deseas restaurar toda la configuración de LumaClean a sus valores iniciales recomendados?"),
+                message: Text("Se restaurarán los valores iniciales. También se borrarán tu lista blanca (\(viewModel.whitelist.count) rutas) y los volúmenes excluidos."),
                 primaryButton: .destructive(Text("Restablecer")) {
                     viewModel.resetAllSettings()
                 },

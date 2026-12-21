@@ -18,6 +18,7 @@ swiftc -target "${BUILD_ARCH}-apple-macos14.0" \
   -emit-library \
   Sources/LumaCleanCore/Security/SecurityGuard.swift \
   Sources/LumaCleanCore/Security/FileOperations.swift \
+  Sources/LumaCleanCore/Security/DeletionScope.swift \
   Sources/LumaCleanCore/Common/ScanDiagnostics.swift \
   Sources/LumaCleanCore/Storage/SettingsManager.swift \
   Sources/LumaCleanCore/Storage/AuditLogger.swift \
@@ -39,6 +40,7 @@ swiftc -target "${BUILD_ARCH}-apple-macos14.0" \
   Sources/LumaCleanCore/System/LoginItemService.swift \
   Sources/LumaCleanCore/System/CleanScheduleService.swift \
   Sources/LumaCleanCore/System/AlertEpisodeGate.swift \
+  Sources/LumaCleanCore/System/PermissionCenter.swift \
   -o build/libLumaCleanCore.dylib
 
 echo "==> 2. Ejecutando Suite de Pruebas Unitarias e Invariantes..."
@@ -50,6 +52,7 @@ swiftc -target "${BUILD_ARCH}-apple-macos14.0" \
   Tests/LumaCleanTests/TestRunner.swift \
   Tests/LumaCleanTests/RegressionTests.swift \
   Tests/LumaCleanTests/ServiceControllerTests.swift \
+  Tests/LumaCleanTests/DataLossTests.swift \
   -o build/run_tests
 TEST_DATA_DIR=$(mktemp -d)
 trap 'rm -rf "$TEST_DATA_DIR"' EXIT

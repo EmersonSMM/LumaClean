@@ -77,10 +77,9 @@ public struct LumaDuplicateGroup: Identifiable {
         return id
     }
     
-    public var totalWastedSize: Int64 {
-        let count = items.filter { $0.isSelected }.count
-        return fileSize * Int64(count)
-    }
+    /// Espacio que ocupan las copias sobrantes, estén o no marcadas.
+    public var totalWastedSize: Int64 { fileSize * Int64(max(0, items.count - 1)) }
+    public var selectedSize: Int64 { fileSize * Int64(items.filter { $0.isSelected }.count) }
     
     public var formattedFileSize: String {
         ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file)
@@ -97,7 +96,12 @@ public struct LumaDuplicateGroup: Identifiable {
         return selectedCount < items.count - 1
     }
     
-    /// Aplica una estrategia de selección inteligente
+    /// Marca todas las copias salvo la conservada. Solo por acción explícita del usuario.
+    public mutating func selectCopies() {
+        for i in items.indices { items[i].isSelected = !items[i].isOriginal }
+    }
+
+    /// Elige qué copia se conserva. Deja la selección vacía.
     public mutating func applyStrategy(_ strategy: DuplicateKeepStrategy) {
         guard items.count > 1 else { return }
         
@@ -132,7 +136,7 @@ public struct LumaDuplicateGroup: Identifiable {
         for i in 0..<items.count {
             let isOrig = (i == originalIndex)
             items[i].isOriginal = isOrig
-            items[i].isSelected = !isOrig // Auto-select copias, proteger original
+            items[i].isSelected = false
         }
     }
 }
@@ -192,7 +196,7 @@ public final class DuplicateEngine {
                         size: size,
                         modificationDate: date,
                         inode: ino,
-                        isSelected: !isOriginal,
+                        isSelected: false,
                         isOriginal: isOriginal
                     )
                     fullHashGroups[fullHash, default: []].append(item)
@@ -238,6 +242,9 @@ public final class DuplicateEngine {
             do { values = try fileURL.resourceValues(forKeys: Set(keys)) }
             catch { diagnostics.record(fileURL, error); continue }
             if values.isVolume == true { enumerator.skipDescendants(); continue }
+            if values.isDirectory == true && DeletionScope.isManagedArea(fileURL, scanRoot: target) {
+                enumerator.skipDescendants(); continue
+            }
             guard values.isDirectory == false,
                   values.isSymbolicLink == false,
                   let size = values.fileSize,
@@ -319,7 +326,7 @@ public final class DuplicateEngine {
                           try fullHash(of: item.url, expected: item.snapshot) == group.id else {
                         throw FileOperationError.rejected("Las copias ya no coinciden. Vuelve a escanear.")
                     }
-                    let result = FileOperations.run([FileOperationTarget(url: item.url, size: item.size, snapshot: item.snapshot)], module: "Duplicados", settings: settings)
+                    let result = FileOperations.run([FileOperationTarget(url: item.url, size: item.size, snapshot: item.snapshot)], module: "Duplicados", settings: settings, scope: .userFiles())
                     total += result.cleanedBytes; errors += result.errors
                 } catch {
                     let message = "\(item.url.path): \(error.localizedDescription)"

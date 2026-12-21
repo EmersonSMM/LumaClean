@@ -21,7 +21,7 @@ extension TestRunner {
             settings.dryRunMode = true
             var actionsCalled = 0
             let noActions = FileOperationActions(trash: { _ in actionsCalled += 1 }, delete: { _ in actionsCalled += 1 })
-            let action = try FileOperations.remove(target, settings: settings, actions: noActions)
+            let action = try FileOperations.remove(target, settings: settings, scope: .inside([URL(fileURLWithPath: "/tmp")]), actions: noActions)
             assertEqual(action, "SimulatedDryRun")
             assertEqual(actionsCalled, 0)
             assertEqual(try Data(contentsOf: file), Data("original".utf8))
@@ -31,7 +31,7 @@ extension TestRunner {
             try Data("keep".utf8).write(to: protected)
             settings.dryRunMode = false
             settings.whitelist = ["keep"]
-            let blocked = FileOperations.run([FileOperationTarget(url: root, size: 12, snapshot: try FileSnapshot.capture(root))], module: "Test", settings: settings, actions: noActions)
+            let blocked = FileOperations.run([FileOperationTarget(url: root, size: 12, snapshot: try FileSnapshot.capture(root))], module: "Test", settings: settings, scope: .inside([URL(fileURLWithPath: "/tmp")]), actions: noActions)
             assertFalse(blocked.errors.isEmpty)
             assertTrue(fm.fileExists(atPath: protected.path))
             assertEqual(actionsCalled, 0)
@@ -44,7 +44,7 @@ extension TestRunner {
 
             // Misma longitud, contenido distinto: la identidad antigua ya no autoriza borrar.
             try Data("modified".utf8).write(to: file, options: .atomic)
-            let changed = FileOperations.run([target], module: "Test", settings: settings, actions: noActions)
+            let changed = FileOperations.run([target], module: "Test", settings: settings, scope: .inside([URL(fileURLWithPath: "/tmp")]), actions: noActions)
             assertFalse(changed.errors.isEmpty)
             assertEqual(actionsCalled, 0)
 
@@ -52,7 +52,7 @@ extension TestRunner {
             try fm.createDirectory(at: trash, withIntermediateDirectories: true)
             let localActions = FileOperationActions(trash: { url in try fm.moveItem(at: url, to: trash.appendingPathComponent(url.lastPathComponent)) }, delete: { try fm.removeItem(at: $0) })
             let current = FileOperationTarget(url: file, size: 8, snapshot: try FileSnapshot.capture(file))
-            let moved = try FileOperations.remove(current, settings: settings, actions: localActions)
+            let moved = try FileOperations.remove(current, settings: settings, scope: .inside([URL(fileURLWithPath: "/tmp")]), actions: localActions)
             assertEqual(moved, "MovedToTrash")
             assertTrue(fm.fileExists(atPath: trash.appendingPathComponent("file").path))
 
@@ -88,6 +88,8 @@ extension TestRunner {
             var groups = await engine.scan(in: copies, minSizeBytes: 1) { _, _ in }
             assertEqual(groups.count, 1)
             SettingsManager.shared.update(dryRunMode: false, useTrash: false, whitelist: [])
+            assertTrue(groups[0].items.allSatisfy { !$0.isSelected }, "El escaneo no preselecciona copias")
+            groups[0].selectCopies()
             let original = groups[0].items.first { $0.isOriginal }!
             try Data(repeating: 43, count: 8192).write(to: original.url, options: .atomic)
             let stale = await engine.delete(groups: groups)
@@ -95,6 +97,7 @@ extension TestRunner {
             assertEqual(try fm.contentsOfDirectory(atPath: copies.path).count, 2)
             try Data(repeating: 42, count: 8192).write(to: original.url, options: .atomic)
             groups = await engine.scan(in: copies, minSizeBytes: 1) { _, _ in }
+            groups[0].selectCopies()
             let selected = groups[0].items.first { $0.isSelected }!
             try Data(repeating: 44, count: 8192).write(to: selected.url, options: .atomic)
             let changedCopy = await engine.delete(groups: groups)
@@ -102,6 +105,7 @@ extension TestRunner {
             assertEqual(try fm.contentsOfDirectory(atPath: copies.path).count, 2)
             try Data(repeating: 42, count: 8192).write(to: selected.url, options: .atomic)
             groups = await engine.scan(in: copies, minSizeBytes: 1) { _, _ in }
+            groups[0].selectCopies()
             SettingsManager.shared.update(dryRunMode: true)
             let simulated = await engine.delete(groups: groups)
             assertTrue(simulated.errors.isEmpty)
@@ -116,7 +120,8 @@ extension TestRunner {
             let remaining = groups[0].items.first { $0.isOriginal }!.url
             let another = copies.appendingPathComponent("another")
             try fm.copyItem(at: remaining, to: another)
-            let missingGroups = await engine.scan(in: copies, minSizeBytes: 1) { _, _ in }
+            var missingGroups = await engine.scan(in: copies, minSizeBytes: 1) { _, _ in }
+            missingGroups[0].selectCopies()
             let missingOriginal = missingGroups[0].items.first { $0.isOriginal }!
             try fm.removeItem(at: missingOriginal.url)
             let missingResult = await engine.delete(groups: missingGroups)
@@ -130,7 +135,7 @@ extension TestRunner {
             assertTrue(SecurityGuard.excludedFromScan(URL(fileURLWithPath: "/Volumes/TestVolume/data"), settings: excluded))
             let excludedDelete = FileOperations.run([FileOperationTarget(url: protected, size: 4, snapshot: try FileSnapshot.capture(protected))], module: "Test", settings: {
                 var value = LumaCleanSettings.default; value.excludedVolumes = [root.path]; return value
-            }(), actions: noActions)
+            }(), scope: .inside([URL(fileURLWithPath: "/tmp")]), actions: noActions)
             assertFalse(excludedDelete.errors.isEmpty)
 
             // Privacidad respeta simulación y el triturador rechaza hardlinks.
@@ -138,11 +143,11 @@ extension TestRunner {
             try Data("history".utf8).write(to: privacyURL)
             let privacy = LumaPrivacyItem(browser: .chrome, title: "fixture", url: privacyURL, size: 7)
             SettingsManager.shared.update(dryRunMode: true)
-            let privacyResult = await PrivacyEngine().clean(items: [privacy])
+            let privacyResult = await PrivacyEngine(scope: .inside([root]), isRunning: { _ in false }).clean(items: [privacy])
             assertTrue(privacyResult.errors.isEmpty)
             assertTrue(fm.fileExists(atPath: privacyURL.path))
             let fakeApp = LumaAppInfo(bundleIdentifier: "test.lumaclean.fixture", name: "LumaFixture", bundleURL: root.appendingPathComponent("Fixture.app"), version: "1", relatedFiles: [LumaAppFile(url: privacyURL, size: 7, type: .caches)])
-            let simulatedUninstall = await UninstallerEngine().uninstall(app: fakeApp)
+            let simulatedUninstall = await UninstallerEngine(scope: .inside([root])).uninstall(app: fakeApp)
             assertEqual(simulatedUninstall.processesTerminated, 0)
             assertTrue(simulatedUninstall.errors.isEmpty)
             assertTrue(fm.fileExists(atPath: privacyURL.path))

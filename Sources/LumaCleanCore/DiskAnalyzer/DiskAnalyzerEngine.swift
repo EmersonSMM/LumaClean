@@ -99,13 +99,13 @@ public final class DiskAnalyzerEngine {
             home.appendingPathComponent("Music", isDirectory: true)
         ]
         
-        let path = url.standardized.path
-        for crit in criticalPaths {
-            if path == crit.standardized.path || crit.standardized.path.hasPrefix(path) {
-                return true
-            }
+        // Rutas canónicas: en "Todo el volumen" llegan con el prefijo /System/Volumes/Data.
+        let path = SecurityGuard.canonicalPath(url)
+        let prefix = path == "/" ? "/" : path + "/"
+        return criticalPaths.contains {
+            let critical = SecurityGuard.canonicalPath($0)
+            return path == critical || critical.hasPrefix(prefix)
         }
-        return false
     }
     
     public func analyze(
@@ -206,7 +206,7 @@ public final class DiskAnalyzerEngine {
         let settings = SettingsManager.shared.settings
         let diagnostics = ScanDiagnostics()
         let size = FileInventory.size(url, diagnostics: diagnostics)
-        let result = FileOperations.run([FileOperationTarget(url: url, size: size, snapshot: snapshot)], module: "Analizador de Disco", settings: settings)
+        let result = FileOperations.run([FileOperationTarget(url: url, size: size, snapshot: snapshot)], module: "Analizador de Disco", settings: settings, scope: .userFiles())
         return (result.errors.isEmpty, result.errors.isEmpty ? (settings.dryRunMode ? "Simulación: elemento conservado" : "Elemento procesado") : result.errors.joined(separator: "\n"), result.cleanedBytes)
     }
 }

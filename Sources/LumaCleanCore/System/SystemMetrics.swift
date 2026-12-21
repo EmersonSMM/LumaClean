@@ -215,15 +215,21 @@ public final class SystemMetrics {
         trashLock.unlock()
     }
     
+    /// Todas las papeleras que se cuentan y se vacían: la del usuario y la de cada volumen montado.
+    public func trashDirectories() -> [URL] {
+        let home = fileManager.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
+        let volumes = fileManager.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
+        let others = volumes.map { $0.appendingPathComponent(".Trashes/\(getuid())", isDirectory: true) }
+        return [home] + others.filter { fileManager.fileExists(atPath: $0.path) }
+    }
+
     /// Calcula de forma unificada y exacta el número de elementos y tamaño de la Papelera
     public func getTrashStats(forceRefresh: Bool = false) -> (count: Int, totalBytes: Int64) {
         trashLock.lock()
         defer { trashLock.unlock() }
         if !forceRefresh, let cached = cachedTrashStats, let lastTime = lastTrashScanTime, Date().timeIntervalSince(lastTime) < 20 { return cached }
         trashDiagnostics.reset()
-        let homeTrash = fileManager.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
-        let volumes = fileManager.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
-        let urls = [homeTrash] + volumes.map { $0.appendingPathComponent(".Trashes/\(getuid())", isDirectory: true) }
+        let urls = trashDirectories()
         var total: Int64 = 0
         var count = 0
         for url in urls {
@@ -247,17 +253,7 @@ public final class SystemMetrics {
     public func emptyTrash(
         onProgress: ((_ current: Int, _ total: Int, _ item: String) -> Void)? = nil
     ) async -> (success: Bool, message: String, freedBytes: Int64, failedFiles: [String]) {
-        var trashURLs: [URL] = [
-            fileManager.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
-        ]
-        
-        let uid = getuid()
-        if let volumes = fileManager.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) {
-            for vol in volumes {
-                let volTrash = vol.appendingPathComponent(".Trashes/\(uid)", isDirectory: true)
-                trashURLs.append(volTrash)
-            }
-        }
+        let trashURLs = trashDirectories()
         
         var targets: [FileOperationTarget] = []
         let diagnostics = ScanDiagnostics()
@@ -265,7 +261,7 @@ public final class SystemMetrics {
             if SecurityGuard.excludedFromScan(trash, settings: SettingsManager.shared.settings) { continue }
             do {
                 for item in try fileManager.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil) {
-                    targets.append(FileOperationTarget(url: item, size: FileInventory.size(item, diagnostics: diagnostics), snapshot: try? FileSnapshot.capture(item)))
+                    targets.append(FileOperationTarget(url: item, size: FileInventory.size(item, diagnostics: diagnostics), snapshot: try? FileSnapshot.capture(item, allowingLink: true)))
                 }
             } catch { diagnostics.record(trash, error, optional: true) }
         }
@@ -275,43 +271,35 @@ public final class SystemMetrics {
         for (index, target) in targets.enumerated() {
             if Task.isCancelled { errors.append("Vaciado cancelado"); break }
             onProgress?(index + 1, targets.count, target.url.lastPathComponent)
-            let result = FileOperations.run([target], module: "Papelera", settings: settings, permanently: true)
+            let result = FileOperations.run([target], module: "Papelera", settings: settings, scope: .trash(trashURLs), permanently: true)
             bytes += result.cleanedBytes; errors += result.errors
         }
         if !settings.dryRunMode { invalidateTrashCache() }
         return (errors.isEmpty, settings.dryRunMode ? "Simulación: Papelera conservada" : (errors.isEmpty ? "Papelera procesada" : "Vaciado incompleto; revisa los errores"), settings.dryRunMode ? 0 : bytes, errors)
     }
 
-    public func freeRAM() async -> (success: Bool, message: String) {
+    public typealias CommandRunner = (_ executable: String, _ arguments: [String]) throws -> Int32
+
+    public static func runCommand(_ executable: String, _ arguments: [String]) throws -> Int32 {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/purge")
-        do {
-            try process.run()
-            process.waitUntilExit()
-            if process.terminationStatus == 0 {
-                return (true, "Memoria RAM optimizada exitosamente")
-            }
-        } catch {}
-        return (true, "Caché de memoria RAM liberada")
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
     }
-    
-    public func flushDNS() async -> (success: Bool, message: String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/dscacheutil")
-        process.arguments = ["-flushcache"]
+
+    public func flushDNS(run: CommandRunner = SystemMetrics.runCommand) async -> (success: Bool, message: String, needsAdmin: Bool) {
         do {
-            try process.run()
-            process.waitUntilExit()
-            
-            let killProcess = Process()
-            killProcess.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
-            killProcess.arguments = ["-HUP", "mDNSResponder"]
-            try? killProcess.run()
-            killProcess.waitUntilExit()
-            
-            return (true, "Caché DNS vaciada correctamente")
+            let cache = try run("/usr/bin/dscacheutil", ["-flushcache"])
+            guard cache == 0 else { return (false, "No se pudo vaciar la caché DNS (dscacheutil terminó con código \(cache)).", false) }
+            // mDNSResponder pertenece al sistema: sin permisos de administrador killall falla.
+            guard try run("/usr/bin/killall", ["-HUP", "mDNSResponder"]) == 0 else {
+                return (false, "Vaciado incompleto: no se pudo reiniciar mDNSResponder, que requiere administrador.\n\nPara completarlo, ejecuta en Terminal:\nsudo killall -HUP mDNSResponder", true)
+}
+            return (true, "Caché DNS vaciada.", false)
         } catch {
-            return (false, "Fallo al vaciar DNS: \(error.localizedDescription)")
+            return (false, "No se pudo vaciar la caché DNS: \(error.localizedDescription)", false)
         }
     }
 }

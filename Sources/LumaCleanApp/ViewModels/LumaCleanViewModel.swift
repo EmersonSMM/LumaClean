@@ -15,7 +15,23 @@ public enum LumaTab: String, CaseIterable, Identifiable {
     case toolkit = "Herramientas"
     case history = "Historial"
     case settings = "Ajustes y Logs"
-    
+
+    public var feature: AppFeature {
+        switch self {
+        case .dashboard: return .dashboard
+        case .flashClean: return .smartScan
+        case .uninstaller: return .uninstaller
+        case .largeFiles: return .largeFiles
+        case .duplicates: return .duplicates
+        case .diskAnalyzer: return .diskAnalyzer
+        case .privacy: return .privacy
+        case .shredder: return .shredder
+        case .toolkit: return .toolkit
+        case .history: return .history
+        case .settings: return .settings
+        }
+    }
+
     public var id: String { rawValue }
     
     public var icon: String {
@@ -42,6 +58,33 @@ public final class LumaCleanViewModel: ObservableObject {
     @Published public var diskAccessSummary = "Comprobando acceso…"
     @Published public var diskAccessDetails = ""
     public var runningAppPath: String { Bundle.main.bundlePath }
+    @Published public var confirmPaths: [String] = []
+    public var diskPermission: PermissionState = .unknown
+    /// Falso mientras la Papelera no se haya consultado.
+    @Published public var trashChecked = false
+    @Published public var dismissedPermissionBanners: Set<LumaTab> = []
+
+    public var missingPermissions: [PermissionNeed] {
+        PermissionCenter.missing(for: selectedTab.feature, disk: diskPermission)
+    }
+
+    /// Las pruebas de acceso se repiten al volver a la app o al pedirlo, no cada pocos segundos.
+    public func refreshPermissions() {
+        Task.detached(priority: .utility) { [weak self] in
+            let access = SystemMetrics.shared.diskAccessReport()
+            let inApps = SystemMetrics.shared.isInstalledInApplications
+            await MainActor.run { [weak self] in
+                guard let self = self else { return }
+                self.diskPermission = PermissionCenter.diskState(access.state)
+                self.hasFDA = access.state == .available
+                self.diskAccessSummary = access.summary
+                self.diskAccessDetails = access.details
+                self.isInstalledInApplications = inApps
+                self.refreshSystemStats()
+            }
+            await self?.refreshNotificationPermission()
+        }
+    }
     public func showDiskAccessDetails() {
         alertMessage = "Copia en ejecución: \(runningAppPath)\n\n\(diskAccessSummary)\n\n\(diskAccessDetails)"
         showAlert = true
@@ -85,7 +128,8 @@ public final class LumaCleanViewModel: ObservableObject {
     @Published public var isEmptyingTrash: Bool = false
     @Published public var trashItemCount: Int = 0
     @Published public var trashAccessWarning = ""
-    @Published public var trashProgress: Double = 0.0
+    @Published public var trashLocations: [String] = []
+@Published public var trashProgress: Double = 0.0
     @Published public var trashProgressText: String = ""
     
     // Sensores y Rendimiento
@@ -229,16 +273,26 @@ public final class LumaCleanViewModel: ObservableObject {
         self.startAtLogin = loginItemService.isEnabledInSystem
         self.startInBackground = s.startInBackground
         let access = metrics.diskAccessReport()
+        self.diskPermission = PermissionCenter.diskState(access.state)
         self.hasFDA = access.state == .available
         self.diskAccessSummary = access.summary
         self.diskAccessDetails = access.details
         self.isInstalledInApplications = metrics.isInstalledInApplications
         self.showOnboarding = s.isFirstLaunch
         
+        AuditLogger.shared.purgeOldEntries(olderThanDays: s.historyRetentionDays)
         refreshSystemStats()
         loadAuditLogs()
         startPeriodicRefresh()
-        loadStartupItems()
+loadStartupItems()
+        if let notice = SettingsManager.shared.recoveryNotice {
+            alertMessage = notice
+            showAlert = true
+        }
+        // Al volver de Ajustes del Sistema se reflejan los permisos recién cambiados.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.refreshPermissions() }
+        }
         NotificationService.shared.onReview = { [weak self] in
             self?.selectedTab = .flashClean
             if let self, self.junkGroups.isEmpty, !self.isJunkScanning {
@@ -321,30 +375,30 @@ public final class LumaCleanViewModel: ObservableObject {
         scanTasks[.flashClean]?.cancel()
         pendingScheduledReview = false
         isScheduledReview = false
-        scanSummaries[.flashClean] = "Escaneo cancelado"
-        showCleanCompleted = false
+        if isJunkScanning { scanSummaries[.flashClean] = "Escaneo cancelado" }
+showCleanCompleted = false
         isJunkScanning = false
         junkGroups = []
     }
     
     public func resetLargeFilesToIdle() {
         scanTasks[.largeFiles]?.cancel()
-        scanSummaries[.largeFiles] = "Escaneo cancelado"
-        isLargeScanning = false
+        if isLargeScanning { scanSummaries[.largeFiles] = "Escaneo cancelado" }
+isLargeScanning = false
         largeFiles = []
     }
     
     public func resetDuplicatesToIdle() {
         scanTasks[.duplicates]?.cancel()
-        scanSummaries[.duplicates] = "Escaneo cancelado"
-        isDuplicateScanning = false
+        if isDuplicateScanning { scanSummaries[.duplicates] = "Escaneo cancelado" }
+isDuplicateScanning = false
         duplicateGroups = []
     }
     
     public func resetDiskAnalyzerToIdle() {
         scanTasks[.diskAnalyzer]?.cancel()
-        scanSummaries[.diskAnalyzer] = "Escaneo cancelado"
-        isDiskAnalyzing = false
+        if isDiskAnalyzing { scanSummaries[.diskAnalyzer] = "Escaneo cancelado" }
+isDiskAnalyzing = false
         diskRootNode = nil
         currentFolderNode = nil
         currentDiskBreadcrumbs = []
@@ -378,15 +432,14 @@ public final class LumaCleanViewModel: ObservableObject {
     
     public func refreshSystemStats() {
         guard isWindowVisible else { return }
+        let readTrash = PermissionCenter.mayReadTrashInBackground(onboardingDone: !showOnboarding, disk: diskPermission)
         Task.detached(priority: .utility) { [weak self] in
             let mem = SystemMetrics.shared.getMemoryStats()
             let disk = SystemMetrics.shared.getDiskStats()
             let vols = SystemMetrics.shared.getMountedVolumes()
-            let trash = SystemMetrics.shared.getTrashStats()
-            let trashIssues = SystemMetrics.shared.trashDiagnostics.issues
-            let access = SystemMetrics.shared.diskAccessReport()
-            let inApps = SystemMetrics.shared.isInstalledInApplications
-            
+            let trash = readTrash ? SystemMetrics.shared.getTrashStats() : nil
+            let trashIssues = readTrash ? SystemMetrics.shared.trashDiagnostics.issues : []
+
             await MainActor.run { [weak self] in
                 guard let self = self else { return }
                 withAnimation(.easeInOut(duration: 0.2)) {
@@ -394,13 +447,12 @@ public final class LumaCleanViewModel: ObservableObject {
                     self.diskStats = disk
                     self.mountedVolumes = vols
                     for (tab, id) in self.selectedVolumeIDs where !vols.contains(where: { $0.id == id }) { self.selectedVolumeIDs[tab] = "/" }
-                    self.trashSizeBytes = trash.totalBytes
-                    self.trashItemCount = trash.count
-                    self.trashAccessWarning = trashIssues.isEmpty ? "" : "Papelera: acceso parcial. Revisa los permisos de disco."
-                    self.hasFDA = access.state == .available
-                    self.diskAccessSummary = access.summary
-                    self.diskAccessDetails = access.details
-                    self.isInstalledInApplications = inApps
+                    if let trash {
+                        self.trashSizeBytes = trash.totalBytes
+                        self.trashItemCount = trash.count
+                    }
+                    self.trashChecked = self.trashChecked || trash != nil
+self.trashAccessWarning = trashIssues.isEmpty ? "" : "Papelera: acceso parcial. Revisa los permisos de disco."
                 }
             }
         }
@@ -446,6 +498,8 @@ public final class LumaCleanViewModel: ObservableObject {
                 guard let self = self else { return }
                 self.trashItemCount = stats.count
                 self.trashSizeBytes = stats.totalBytes
+                self.trashLocations = SystemMetrics.shared.trashDirectories().map { $0.path }
+                self.trashChecked = issues.isEmpty
                 if stats.count == 0 && stats.totalBytes == 0 {
                     self.alertMessage = issues.isEmpty ? "No hay elementos accesibles en la Papelera (se aplican exclusiones)." : "No se pudo comprobar toda la Papelera.\n" + issues.map { "\($0.path): \($0.reason)" }.joined(separator: "\n")
                     self.showAlert = true
@@ -457,7 +511,8 @@ public final class LumaCleanViewModel: ObservableObject {
     }
     
     public func confirmEmptyTrash() {
-        showEmptyTrashConfirm = false
+        // El diálogo permanece abierto para mostrar el progreso.
+        guard !isEmptyingTrash else { return }
         isEmptyingTrash = true
         trashProgress = 0.0
         trashProgressText = "Iniciando vaciado de Papelera..."
@@ -470,6 +525,11 @@ public final class LumaCleanViewModel: ObservableObject {
                 }
             }
             
+            await MainActor.run { [weak self] in
+                self?.showEmptyTrashConfirm = false
+            }
+            // SwiftUI descarta una alerta presentada mientras se cierra el diálogo.
+            try? await Task.sleep(nanoseconds: 400_000_000)
             await MainActor.run { [weak self] in
                 guard let self = self else { return }
                 self.isEmptyingTrash = false
@@ -503,6 +563,7 @@ public final class LumaCleanViewModel: ObservableObject {
     public func completeOnboarding() {
         showOnboarding = false
         SettingsManager.shared.update(isFirstLaunch: false)
+        refreshPermissions()
     }
     
     public func loadAuditLogs() {
@@ -562,6 +623,11 @@ public final class LumaCleanViewModel: ObservableObject {
         SettingsManager.shared.update(startAtLogin: startAtLogin)
     }
     
+    public func setShowMenuBarIcon(_ value: Bool) {
+        showMenuBarIcon = value
+        SettingsManager.shared.update(showMenuBarIcon: value)
+    }
+
     public func toggleKeepAliveInBackground() {
         keepAliveInBackground.toggle()
         SettingsManager.shared.update(keepAliveInBackground: keepAliveInBackground)
@@ -593,6 +659,7 @@ public final class LumaCleanViewModel: ObservableObject {
         self.enableNotifications = s.enableNotifications
         self.showFreeSpaceInMenuBar = s.showFreeSpaceInMenuBar
         self.showMenuBarIcon = s.showMenuBarIcon
+        self.keepAliveInBackground = s.keepAliveInBackground
         self.excludedVolumes = s.excludedVolumes
         setAutoCleanSchedule("never")
         self.alertMessage = "Ajustes restablecidos; se está retirando la programación anterior."
@@ -698,6 +765,8 @@ public final class LumaCleanViewModel: ObservableObject {
         switch pane {
         case "fda":
             urlString = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+        case "appManagement":
+            urlString = "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles"
         case "accessibility":
             urlString = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
         case "notifications":
@@ -797,6 +866,7 @@ public final class LumaCleanViewModel: ObservableObject {
         let isLarge = selectedJunkSize > Int64(confirmThresholdGB) * 1024 * 1024 * 1024
         
         confirmPermanentOverride = false
+        confirmPaths = allItems.map { $0.url.path }
         confirmActionTitle = dryRunMode ? "Simular Limpieza Rápida" :
             (useTrash ? "Mover a la Papelera" : (isLarge ? "⚠️ Purga Definitiva (> \(confirmThresholdGB) GB)" : "Purga Definitiva Inmediata"))
         
@@ -835,14 +905,15 @@ public final class LumaCleanViewModel: ObservableObject {
                 self.junkGroups.removeAll { $0.items.isEmpty }
             }
             if !errors.isEmpty {
-                self.alertMessage = errors.joined(separator: "\n")
+                self.alertMessage = OperationSummary.message(bytes: cleaned, errors: errors, settings: SettingsManager.shared.settings)
                 self.showAlert = true
             }
             self.isJunkCleaning = false
-            self.showCleanCompleted = true
+            // Sin nada procesado y con errores no se muestra la pantalla de "completado".
+            self.showCleanCompleted = errors.isEmpty || cleaned > 0
             
             // Si el destino es definitivo, no mostramos banner de papelera
-            self.showTrashNotice = self.useTrash && !self.dryRunMode
+            self.showTrashNotice = self.useTrash && !self.dryRunMode && cleaned > 0
             
             self.refreshSystemStats()
             self.loadAuditLogs()
@@ -877,11 +948,20 @@ public final class LumaCleanViewModel: ObservableObject {
         }
     }
     
+    public func toggleAppFile(_ id: UUID) {
+        guard var app = selectedApp, let index = app.relatedFiles.firstIndex(where: { $0.id == id }),
+              !app.relatedFiles[index].requiresAdmin, !app.isProtectedSystemApp else { return }
+        app.relatedFiles[index].isSelected.toggle()
+        selectedApp = app
+        if let i = installedApps.firstIndex(where: { $0.id == app.id }) { installedApps[i] = app }
+    }
+
     public func requestUninstallConfirmation(app: LumaAppInfo) {
         let selectedFiles = app.relatedFiles.filter { $0.isSelected }
         confirmItemCount = selectedFiles.count
         confirmSizeBytes = selectedFiles.reduce(0) { $0 + $1.size }
         confirmPermanentOverride = false
+        confirmPaths = selectedFiles.map { $0.url.path }
         confirmActionTitle = "Desinstalar '\(app.name)'"
         onConfirmAction = { [weak self] in
             self?.executeUninstall(app: app)
@@ -897,12 +977,12 @@ public final class LumaCleanViewModel: ObservableObject {
                 self.selectedApp = self.installedApps.first
             }
             
-            var msg = "\(self.dryRunMode ? "Simulación" : "Operación") sobre '\(app.name)': \(ByteCountFormatter.string(fromByteCount: cleaned, countStyle: .file)) procesados."
+            var msg = "'\(app.name)': " + OperationSummary.message(bytes: cleaned, errors: errors, settings: SettingsManager.shared.settings)
             if procs > 0 {
-                msg += " Se finalizaron \(procs) procesos."
+                msg += "\n\nSe finalizaron \(procs) procesos."
             }
-            if !errors.isEmpty {
-                msg += "\n\nAvisos:\n" + errors.joined(separator: "\n")
+            if !errors.isEmpty && !self.dryRunMode && FileManager.default.fileExists(atPath: app.bundleURL.path) {
+                msg += "\n\nSi macOS bloqueó la eliminación, permite LumaClean en Ajustes > Privacidad y seguridad > Gestión de apps."
             }
             self.alertMessage = msg
             self.showAlert = true
@@ -914,11 +994,12 @@ public final class LumaCleanViewModel: ObservableObject {
     }
     
     public func cleanAppCacheOnly(app: LumaAppInfo) {
-        let files = app.relatedFiles.filter { $0.type == .caches || $0.type == .savedState || $0.type == .webKit || $0.type == .logs }
+        let files = app.relatedFiles.filter { $0.isCacheData }
         guard !files.isEmpty else { return }
         confirmPermanentOverride = false
         confirmItemCount = files.count
         confirmSizeBytes = files.reduce(0) { $0 + $1.size }
+        confirmPaths = files.map { $0.url.path }
         confirmActionTitle = "Limpiar caché de '\(app.name)'"
         onConfirmAction = { [weak self] in self?.executeAppCacheClean(app: app) }
         showConfirmModal = true
@@ -927,7 +1008,7 @@ public final class LumaCleanViewModel: ObservableObject {
     private func executeAppCacheClean(app: LumaAppInfo) {
         Task {
             let (cleaned, errors) = await uninstaller.cleanAppCacheOnly(app: app)
-            self.alertMessage = errors.joined(separator: "\n") + "\nCaché de \(app.name) purgada: \(ByteCountFormatter.string(fromByteCount: cleaned, countStyle: .file))."
+            self.alertMessage = "Caché de \(app.name). " + OperationSummary.message(bytes: cleaned, errors: errors, settings: SettingsManager.shared.settings)
             self.showAlert = true
             self.refreshSystemStats()
             self.loadAuditLogs()
@@ -969,6 +1050,7 @@ public final class LumaCleanViewModel: ObservableObject {
         confirmItemCount = selected.count
         confirmSizeBytes = selected.reduce(0) { $0 + $1.size }
         confirmPermanentOverride = false
+        confirmPaths = selected.map { $0.url.path }
         confirmActionTitle = "Eliminar archivos grandes seleccionados"
         onConfirmAction = { [weak self] in
             Task { [weak self] in
@@ -977,8 +1059,8 @@ public final class LumaCleanViewModel: ObservableObject {
                 if !self.dryRunMode {
                     self.largeFiles.removeAll { !FileManager.default.fileExists(atPath: $0.url.path) }
                 }
-                self.alertMessage = errors.joined(separator: "\n") + "\nProcesados \(ByteCountFormatter.string(fromByteCount: cleaned, countStyle: .file))."
-                self.showAlert = true
+                self.alertMessage = OperationSummary.message(bytes: cleaned, errors: errors, settings: SettingsManager.shared.settings)
+self.showAlert = true
                 self.showTrashNotice = self.useTrash && !self.dryRunMode
                 self.refreshSystemStats()
                 self.loadAuditLogs()
@@ -1020,8 +1102,19 @@ public final class LumaCleanViewModel: ObservableObject {
         }
     }
     
-    public var totalDuplicateWastedSize: Int64 {
-        duplicateGroups.reduce(0) { $0 + $1.totalWastedSize }
+    public var selectedDuplicateSize: Int64 {
+        duplicateGroups.reduce(0) { $0 + $1.selectedSize }
+    }
+
+    public var selectedDuplicateCount: Int {
+        duplicateGroups.reduce(0) { $0 + $1.items.filter { $0.isSelected }.count }
+    }
+
+    public func setAllDuplicateCopiesSelected(_ selected: Bool) {
+        for i in duplicateGroups.indices {
+            if selected { duplicateGroups[i].selectCopies() }
+            else { for j in duplicateGroups[i].items.indices { duplicateGroups[i].items[j].isSelected = false } }
+        }
     }
     
     public func deleteDuplicates() {
@@ -1031,6 +1124,7 @@ public final class LumaCleanViewModel: ObservableObject {
         confirmItemCount = allItems.count
         confirmSizeBytes = allItems.reduce(0) { $0 + $1.size }
         confirmPermanentOverride = false
+        confirmPaths = allItems.map { $0.url.path }
         confirmActionTitle = "Eliminar copias duplicadas seleccionadas"
         onConfirmAction = { [weak self] in
             Task { [weak self] in
@@ -1044,7 +1138,7 @@ public final class LumaCleanViewModel: ObservableObject {
                     }
                     self.duplicateGroups.removeAll { $0.items.count < 2 }
                 }
-                self.alertMessage = errors.joined(separator: "\n") + "\nProcesados \(ByteCountFormatter.string(fromByteCount: cleaned, countStyle: .file)) eliminando duplicados."
+                self.alertMessage = OperationSummary.message(bytes: cleaned, errors: errors, settings: SettingsManager.shared.settings)
                 self.showAlert = true
                 self.showTrashNotice = self.useTrash && !self.dryRunMode
                 self.refreshSystemStats()
@@ -1151,10 +1245,29 @@ public final class LumaCleanViewModel: ObservableObject {
         }
     }
     
+    /// El análisis inicial llega a tres niveles; los siguientes se calculan al entrar.
     public func drillDown(into node: LumaDiskNode) {
-        guard node.isDirectory && !node.children.isEmpty else { return }
-        currentFolderNode = node
-        currentDiskBreadcrumbs.append(node)
+        guard node.isDirectory && !node.isPermissionDenied else { return }
+        if !node.children.isEmpty {
+            currentFolderNode = node
+            currentDiskBreadcrumbs.append(node)
+            return
+        }
+        guard node.sizeBytes > 0 else { return }
+        let parent = currentFolderNode?.id
+        scanSummaries[.diskAnalyzer] = "Examinando \(node.name)…"
+        scanTasks[.diskAnalyzer]?.cancel()
+        scanTasks[.diskAnalyzer] = Task {
+            let engine = DiskAnalyzerEngine()
+            let loaded = await engine.analyze(rootURL: node.url, maxDepth: 1) { _, _ in }
+            guard !Task.isCancelled, self.currentFolderNode?.id == parent else { return }
+            self.scanIssues[.diskAnalyzer] = engine.diagnostics.issues
+            self.scanSummaries[.diskAnalyzer] = "Análisis finalizado; tamaños de los archivos accesibles."
+            if let loaded, !loaded.children.isEmpty {
+                self.currentFolderNode = loaded
+                self.currentDiskBreadcrumbs.append(loaded)
+            }
+        }
     }
     
     public func navigateBreadcrumb(to index: Int) {
@@ -1167,6 +1280,7 @@ public final class LumaCleanViewModel: ObservableObject {
         confirmItemCount = 1
         confirmSizeBytes = node.sizeBytes
         confirmPermanentOverride = false
+        confirmPaths = [node.url.path]
         confirmActionTitle = "Eliminar '\(node.name)'"
         onConfirmAction = { [weak self] in
             Task { [weak self] in
@@ -1202,7 +1316,8 @@ public final class LumaCleanViewModel: ObservableObject {
         let selected = privacyItems.filter { $0.isSelected }
         confirmItemCount = selected.count
         confirmSizeBytes = selected.reduce(0) { $0 + $1.size }
-        confirmPermanentOverride = false
+        confirmPermanentOverride = true
+        confirmPaths = selected.map { $0.url.path }
         confirmActionTitle = "Eliminar rastros de privacidad seleccionados"
         onConfirmAction = { [weak self] in
             Task { [weak self] in
@@ -1211,7 +1326,7 @@ public final class LumaCleanViewModel: ObservableObject {
                 if !self.dryRunMode {
                     self.privacyItems.removeAll { !FileManager.default.fileExists(atPath: $0.url.path) }
                 }
-                self.alertMessage = errors.joined(separator: "\n") + "\nRastros procesados. Procesados \(ByteCountFormatter.string(fromByteCount: cleaned, countStyle: .file))."
+                self.alertMessage = OperationSummary.message(bytes: cleaned, errors: errors, settings: SettingsManager.shared.settings, permanently: true)
                 self.showAlert = true
                 self.refreshSystemStats()
                 self.loadAuditLogs()
@@ -1235,34 +1350,20 @@ public final class LumaCleanViewModel: ObservableObject {
         }
     }
 
-    // MARK: - RAM Optimization (Un Clic Inteligente)
-    public func purgeRAMSmart() {
-        guard !isOptimizingRAM else { return }
-        isOptimizingRAM = true
-        
-        Task {
-            let report = await self.ramOptimizer.smartPurgeRAM(whitelist: self.whitelist)
-            self.ramReport = report
-            self.isOptimizingRAM = false
-            self.showRAMReportModal = true
-            self.refreshSystemStats()
-            self.loadAuditLogs()
-        }
-    }
-    
+    // MARK: - RAM: el usuario elige qué cerrar
     public func prepareRAMOptimization() {
-        self.runningProcesses = ramOptimizer.snapshotProcesses()
+        self.runningProcesses = ramOptimizer.snapshotProcesses(whitelist: whitelist)
         self.showRAMProcessModal = true
     }
-    
+
     public func executeRAMOptimization() {
+        let selectedPIDs = Set(runningProcesses.filter { $0.isSelected }.map { $0.id })
+        guard !selectedPIDs.isEmpty, !isOptimizingRAM else { return }
         self.showRAMProcessModal = false
         self.isOptimizingRAM = true
-        
-        let selectedPIDs = Set(runningProcesses.filter { $0.isSelected && !$0.isSystemCritical }.map { $0.id })
-        
+
         Task {
-            let report = await self.ramOptimizer.optimizeMemory(selectedPIDs: selectedPIDs)
+            let report = await self.ramOptimizer.optimizeMemory(selectedPIDs: selectedPIDs, dryRun: self.dryRunMode)
             self.ramReport = report
             self.isOptimizingRAM = false
             self.showRAMReportModal = true
@@ -1270,10 +1371,21 @@ public final class LumaCleanViewModel: ObservableObject {
             self.loadAuditLogs()
         }
     }
-    
+
     public func flushDNS() {
         Task {
-            let (_, msg) = await metrics.flushDNS()
+            let result = await metrics.flushDNS()
+            var msg = result.message
+            if result.needsAdmin {
+                let alert = NSAlert()
+                alert.messageText = "Completar el vaciado de DNS"
+                alert.informativeText = "Reiniciar mDNSResponder requiere la contraseña de administrador. Se pide solo para esta operación."
+                alert.addButton(withTitle: "Continuar")
+                alert.addButton(withTitle: "Ahora no")
+                if alert.runModal() == .alertFirstButtonReturn {
+                    msg = await Task.detached { AdministratorService().restartDNSResponder().message }.value
+                }
+            }
             self.alertMessage = msg
             self.showAlert = true
             self.loadAuditLogs()

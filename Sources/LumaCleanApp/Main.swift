@@ -62,7 +62,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
     }
     
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        let keepAlive = SettingsManager.shared.settings.keepAliveInBackground
+        // Sin icono en la barra no habría forma visible de volver: en ese caso se cierra la app.
+        let keepAlive = SettingsManager.shared.settings.keepAliveInBackground && SettingsManager.shared.settings.showMenuBarIcon
         if keepAlive {
             // Primer aviso si no ha sido descartado por el usuario
             if !SettingsManager.shared.settings.dismissedBackgroundNotice {
@@ -224,8 +225,9 @@ struct LumaCleanApp: App {
         .windowToolbarStyle(.unified)
         
         // 2. Widget de Barra de Menú (En Vivo)
-        MenuBarExtra {
-            MenuBarPanelView(
+        // Enlace de solo lectura: con uno editable SwiftUI reescribe el valor sin parar (100 % de CPU).
+        MenuBarExtra(isInserted: .constant(viewModel.showMenuBarIcon)) {
+MenuBarPanelView(
                 viewModel: viewModel,
                 onOpenMainWindow: {
                     appDelegate.openMainWindow()

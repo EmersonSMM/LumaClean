@@ -127,8 +127,13 @@ public struct SidebarView: View {
                 )
                 .padding(.horizontal, 12)
                 .padding(.bottom, 4)
+            } else if !viewModel.trashChecked {
+                Button("Revisar Papelera") { viewModel.emptyTrash() }
+                    .font(.system(size: 11))
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 4)
             }
-            
+
             // Widget de unidades y discos (Múltiples discos y unidades - Sección 6)
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(viewModel.mountedVolumes.prefix(2)) { vol in

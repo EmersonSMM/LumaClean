@@ -78,19 +78,18 @@ cat << 'EOF' > "${CONTENTS_DIR}/Info.plist"
     <key>NSNetworkVolumesUsageDescription</key>
     <string>LumaClean analiza los volúmenes de red que selecciones para mostrar su uso de espacio.</string>
     <key>NSAppDataUsageDescription</key>
-    <string>LumaClean requiere acceso para analizar y optimizar de forma segura elementos residuales, cachés y memoria del sistema.</string>
-    <key>NSAppleEventsUsageDescription</key>
-    <string>LumaClean requiere permiso de Eventos del Sistema para gestionar elementos de inicio de forma segura.</string>
-    <key>NSPhotoLibraryUsageDescription</key>
-    <string>LumaClean analiza duplicados localmente sin enviar datos fuera de tu equipo.</string>
-    <key>NSSystemAdministrationUsageDescription</key>
-    <string>LumaClean requiere acceso para limpiar archivos residuales del sistema.</string>
+    <string>LumaClean lee datos de otras apps para encontrar sus cachés y residuos; solo borra lo que confirmas.</string>
 </dict>
 </plist>
 EOF
 
 SIGNING_IDENTITY="${CODE_SIGN_IDENTITY:--}"
 # Library Validation necesita Team ID para cargar la dylib interna.
+if [ "$SIGNING_IDENTITY" = "-" ]; then
+    echo "AVISO: firma ad-hoc. macOS puede retirar el Acceso total al disco en cada recompilación."
+    echo "       Para conservarlo: CODE_SIGN_IDENTITY=\"Apple Development: …\" ./build_lumaclean.sh"
+    echo "       Identidades disponibles: security find-identity -v -p codesigning"
+fi
 sign_component() {
     if [ "$SIGNING_IDENTITY" = "-" ]; then
         codesign --force --sign - "$1"

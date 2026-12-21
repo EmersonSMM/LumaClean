@@ -12,7 +12,6 @@ public struct LargeFilesView: View {
     
     public var body: some View {
         VStack(spacing: 0) {
-            FDAOnboardingBanner(viewModel: viewModel)
             
             // Header
             VStack(alignment: .leading, spacing: 12) {
@@ -217,7 +216,7 @@ public struct LargeFilesView: View {
                     
                     Spacer()
                     
-                    Button("Purgar Seleccionados") {
+                    Button("Eliminar seleccionados") {
                         viewModel.deleteLargeFiles()
                     }
                     .buttonStyle(.borderedProminent)

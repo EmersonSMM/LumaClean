@@ -55,6 +55,7 @@ struct TestRunner {
         testSystemMetricsAndTrash()
         testMultiVolumeDetection()
         await testFileSafetyAndScanning()
+        await testDataLossRegressions()
         testScheduleAndAlertPolicies()
         testDiskAccessWithoutUserDatabase()
         testBootVolumeIdentityAndAPFSAliases()
@@ -201,7 +202,10 @@ struct TestRunner {
         group.applyStrategy(.keepNewest)
         assertTrue(group.items[1].isOriginal, "El más reciente debe ser marcado como original")
         assertFalse(group.items[1].isSelected, "El original no debe estar seleccionado")
-        assertTrue(group.items[0].isSelected, "El archivo más antiguo debe estar marcado para eliminar")
+        assertFalse(group.items[0].isSelected, "Elegir qué conservar no marca nada para borrar")
+        group.selectCopies()
+        assertTrue(group.items[0].isSelected)
+        assertFalse(group.items[1].isSelected)
         
         // Aplicar estrategia de conservar más antiguo
         group.applyStrategy(.keepOldest)
@@ -229,7 +233,7 @@ struct TestRunner {
             assertEqual(groups.count, 2, "Dos grupos SHA-256 independientes")
             for group in groups {
                 assertEqual(group.items.filter { $0.isOriginal }.count, 1)
-                assertEqual(group.items.filter { $0.isSelected }.count, 1)
+                assertEqual(group.items.filter { $0.isSelected }.count, 0)
             }
         } catch { assertTrue(false, "No se pudo preparar la prueba: \(error)") }
     }
@@ -239,17 +243,11 @@ struct TestRunner {
         
         let optimizer = RAMOptimizerEngine.shared
         let processes = optimizer.snapshotProcesses()
-        assertTrue(!processes.isEmpty, "Debe haber procesos en ejecución")
-        
         let currentPID = ProcessInfo.processInfo.processIdentifier
-        let selfInList = processes.contains { $0.id == currentPID }
-        assertFalse(selfInList, "LumaClean nunca debe incluirse a sí misma como proceso a cerrar")
-        
-        // Comprobar que procesos críticos están marcados como protegidos
-        for p in processes where p.name == "Finder" || p.name == "Dock" || p.name == "WindowServer" {
-            assertTrue(p.isSystemCritical, "Proceso \(p.name) debe ser marcado como crítico del sistema")
-        }
-        
+        assertFalse(processes.contains { $0.id == currentPID }, "LumaClean nunca debe incluirse a sí misma")
+        assertTrue(processes.allSatisfy { !$0.isSelected }, "Ninguna app viene marcada para cerrar")
+        assertFalse(processes.contains { $0.bundleIdentifier == "com.apple.finder" || $0.bundleIdentifier == "com.apple.dock" })
+
         // Medición de memoria residente vía proc_pidinfo
         let mem = optimizer.getProcessMemory(pid: currentPID)
         assertTrue(mem > 0, "Memoria residente de la propia app debe ser > 0")
