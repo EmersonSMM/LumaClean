@@ -12,41 +12,44 @@ public struct FDAOnboardingBanner: View {
     public var body: some View {
         if let need = viewModel.missingPermissions.first, !viewModel.dismissedPermissionBanners.contains(viewModel.selectedTab) {
             HStack(spacing: 12) {
-                Image(systemName: "exclamationmark.shield.fill")
+                Image(systemName: "lock.shield.fill")
                     .foregroundColor(theme.statusWarning)
-                    .font(.system(size: 16))
-                
+                    .font(.system(size: 18))
+
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Resultado parcial sin un permiso opcional")
-                        .font(.system(size: 12, weight: .bold))
+                    Text("Falta un permiso opcional")
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(theme.textPrimary)
                     Text(need.withoutIt + (viewModel.isInstalledInApplications ? "" : " Esta copia no está en /Applications; macOS puede no conservar el permiso entre aperturas."))
                         .font(.system(size: 11))
                         .foregroundColor(theme.textMuted)
+                        .lineLimit(2)
                 }
-                
-                Spacer()
-                
-                Button("Diagnóstico") { viewModel.showDiskAccessDetails() }
-                Button("Continuar sin él") { viewModel.dismissedPermissionBanners.insert(viewModel.selectedTab) }
-                Button(action: {
-                    viewModel.refreshPermissions()
-                }) {
-                    Text("Comprobar")
-                        .font(.system(size: 11, weight: .medium))
-                }
-                .buttonStyle(.bordered)
-                
-                Button(action: {
+
+                Spacer(minLength: 12)
+
+                Button("Conceder acceso") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
                         NSWorkspace.shared.open(url)
                     }
-                }) {
-                    Text("Abrir Ajustes")
-                        .font(.system(size: 11, weight: .semibold))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.accentLilac)
+                .buttonStyle(LumaPrimaryButtonStyle(tint: theme.accentViolet))
+                .fixedSize()
+
+                Menu {
+                    Button("Ya lo concedí: comprobar") { viewModel.refreshPermissions() }
+                    Button("Ver diagnóstico") { viewModel.showDiskAccessDetails() }
+                    Divider()
+                    Button("Continuar sin él") { viewModel.dismissedPermissionBanners.insert(viewModel.selectedTab) }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 16))
+                        .foregroundColor(theme.textSecondary)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("Más opciones de permisos")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -88,6 +91,11 @@ public struct ConfirmationModalView: View {
             }
             
             VStack(spacing: 8) {
+                Text("\(viewModel.confirmItemCount) elementos · \(ByteCountFormatter.string(fromByteCount: viewModel.confirmSizeBytes, countStyle: .file))")
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .foregroundColor(theme.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 4)
                 HStack {
                     Text("Elementos a procesar:")
                         .font(.system(size: 13))
@@ -166,6 +174,7 @@ public struct ConfirmationModalView: View {
                 Button("Cancelar") {
                     viewModel.showConfirmModal = false
                 }
+                .buttonStyle(LumaSecondaryButtonStyle())
                 .keyboardShortcut(.cancelAction)
                 
                 Spacer()
@@ -179,9 +188,8 @@ public struct ConfirmationModalView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 6)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(viewModel.dryRunMode ? theme.accentViolet : (viewModel.useTrash ? theme.accentViolet : theme.statusDanger))
-}
+                .buttonStyle(LumaPrimaryButtonStyle(tint: viewModel.dryRunMode ? theme.accentViolet : (viewModel.useTrash ? theme.accentViolet : theme.statusDanger)))
+            }
         }
         .padding(24)
         .frame(width: 460)
@@ -192,32 +200,49 @@ public struct ConfirmationModalView: View {
 
 public struct ScanStatusBanner: View {
     @ObservedObject var viewModel: LumaCleanViewModel
+    @ObservedObject var theme = AppTheme.shared
     @State private var expanded = false
+
     public var body: some View {
         if let summary = viewModel.scanSummaries[viewModel.selectedTab] {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(summary).font(.caption).fixedSize(horizontal: false, vertical: true)
-                if !viewModel.currentScanIssues.isEmpty {
-                    HStack {
-                        Label("Resultado parcial: \(viewModel.currentScanIssues.count) rutas omitidas", systemImage: "exclamationmark.triangle")
-                        Button(expanded ? "Ocultar rutas" : "Ver rutas") { expanded.toggle() }
-                        Button("Revisar permisos") { viewModel.openSystemSettings(for: "fda") }
-                    }.font(.caption)
-                    if expanded {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ForEach(viewModel.currentScanIssues) { issue in
-                                    Text("\(issue.path)\n\(issue.reason)").font(.caption).textSelection(.enabled)
-                                }
-                            }
-                        }.frame(maxHeight: 140)
+            let partial = !viewModel.currentScanIssues.isEmpty
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: partial ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundColor(partial ? theme.statusWarning : theme.statusSuccess)
+                    Text(summary)
+                        .font(.system(size: 12))
+                        .foregroundColor(theme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    if partial {
+                        Button(expanded ? "Ocultar \(viewModel.currentScanIssues.count) rutas" : "Ver \(viewModel.currentScanIssues.count) rutas omitidas") { expanded.toggle() }
+                            .buttonStyle(LumaSecondaryButtonStyle())
+                        if viewModel.missingPermissions.isEmpty {
+                            Button("Revisar permisos") { viewModel.openSystemSettings(for: "fda") }
+                                .buttonStyle(LumaSecondaryButtonStyle())
+                        }
                     }
+                }
+                if partial && expanded {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(viewModel.currentScanIssues) { issue in
+                                Text("\(issue.path)\n\(issue.reason)")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundColor(theme.textMuted)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 140)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(viewModel.currentScanIssues.isEmpty ? Color.secondary.opacity(0.08) : Color.orange.opacity(0.12))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background((partial ? theme.statusWarning : theme.statusSuccess).opacity(0.10))
         }
     }
 }

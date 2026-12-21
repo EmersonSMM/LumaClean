@@ -21,7 +21,7 @@ public struct DiskAnalyzerView: View {
                         HStack(spacing: 5) {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 11, weight: .bold))
-                            Text("Inicio")
+                            Text("Nuevo análisis")
                                 .font(.system(size: 12, weight: .semibold))
                         }
                         .padding(.horizontal, 10)
@@ -103,7 +103,7 @@ public struct DiskAnalyzerView: View {
                             NSWorkspace.shared.open(url)
                         }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(LumaSecondaryButtonStyle())
                     .tint(theme.accentLilac)
                     .font(.system(size: 11))
                 }
@@ -162,7 +162,7 @@ public struct DiskAnalyzerView: View {
                     Button("Cancelar") {
                         viewModel.resetDiskAnalyzerToIdle()
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(LumaSecondaryButtonStyle())
                     .tint(theme.accentLilac)
                     Spacer()
                 }
@@ -184,8 +184,7 @@ public struct DiskAnalyzerView: View {
                     Button("Iniciar Análisis de Almacenamiento") {
                         viewModel.startDiskAnalysis()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accentViolet)
+                    .buttonStyle(LumaPrimaryButtonStyle(tint: theme.accentViolet))
                     Spacer()
                 }
             }

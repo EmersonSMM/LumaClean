@@ -68,7 +68,7 @@ public struct ShredderView: View {
                             targetPath = url.path
                         }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(LumaSecondaryButtonStyle())
                     .tint(theme.accentLilac)
                 }
                 

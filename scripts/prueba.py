@@ -3,12 +3,15 @@
 
 Solo para probar. Trabaja sobre una copia del código; no modifica Sources ni la app instalada.
 """
-import json, pathlib, plistlib, re, shutil, subprocess
+import json, os, pathlib, plistlib, re, shutil, subprocess
+
+# LUMACLEAN_REAL=1: compila la app real (mismo identificador, sin datos aparte) en build/real/LumaClean.app, sin abrirla.
+REAL = os.environ.get('LUMACLEAN_REAL') == '1'
 
 repo = pathlib.Path(__file__).resolve().parent.parent
-out = repo / 'build' / 'prueba'
+out = repo / 'build' / ('real' if REAL else 'prueba')
 code = out / 'codigo'
-app = out / 'LumaClean Prueba.app'
+app = out / ('LumaClean.app' if REAL else 'LumaClean Prueba.app')
 data = out / 'datos'
 run = lambda *a: subprocess.run([str(x) for x in a], check=True, cwd=repo)
 
@@ -52,7 +55,7 @@ final class LocalStateBox<Value>: ObservableObject {
 }
 ''')
 macos, frameworks, resources = (app / 'Contents' / n for n in ('MacOS', 'Frameworks', 'Resources'))
-for d in (macos, frameworks, resources, data):
+for d in (macos, frameworks, resources) + (() if REAL else (data,)):
     d.mkdir(parents=True, exist_ok=True)
 
 core = re.findall(r'^\s+(Sources/LumaCleanCore/\S+\.swift)', (repo / 'build_lumaclean.sh').read_text(), re.M)
@@ -69,15 +72,22 @@ for name in ('AppIcon.icns', 'MenuIcon.png', 'MenuIcon@2x.png'):
         shutil.copy(repo / name, resources / name)
 text = (repo / 'package_lumaclean.sh').read_text()
 info = plistlib.loads(text[text.index('<?xml'):text.index('</plist>') + 8].encode())
-info.pop('CFBundleURLTypes', None)
-info['CFBundleIdentifier'] = 'com.antigravity.LumaClean.prueba'
-info['CFBundleName'] = info['CFBundleDisplayName'] = 'LumaClean Prueba'
+if not REAL:
+    info.pop('CFBundleURLTypes', None)
+    info['CFBundleIdentifier'] = 'com.antigravity.LumaClean.prueba'
+    info['CFBundleName'] = info['CFBundleDisplayName'] = 'LumaClean Prueba'
 (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(info))
 run('codesign', '--force', '--sign', '-', dylib)
 run('codesign', '--force', '--sign', '-', app)
 
 settings = data / 'settings.json'
+if REAL:
+    print('Compilada:', app)
+    raise SystemExit
 if not settings.exists():
     settings.write_text(json.dumps({'dryRunMode': True, 'useTrash': True, 'whitelist': [], 'isFirstLaunch': True}))
+# Sin estado de ventanas guardado: una posición antigua puede dejar la ventana fuera de pantalla.
+subprocess.run(['defaults', 'delete', 'com.antigravity.LumaClean.prueba'], stderr=subprocess.DEVNULL)
+shutil.rmtree(pathlib.Path.home() / 'Library/Saved Application State/com.antigravity.LumaClean.prueba.savedState', ignore_errors=True)
 run('open', '-n', '--env', f'LUMACLEAN_DATA_DIRECTORY={data}', app)
 print('Abierta:', app)

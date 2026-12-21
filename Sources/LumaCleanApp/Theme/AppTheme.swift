@@ -81,7 +81,7 @@ public final class AppTheme: ObservableObject {
     }
     
     public var textMuted: Color {
-        isDark ? Color(red: 0.55, green: 0.50, blue: 0.68) : Color(red: 0.45, green: 0.38, blue: 0.60)
+        isDark ? Color(red: 0.66, green: 0.62, blue: 0.80) : Color(red: 0.40, green: 0.33, blue: 0.55)
     }
     
     public var borderSubtle: Color {

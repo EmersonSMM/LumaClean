@@ -79,8 +79,7 @@ public struct PrivacyView: View {
                     Button("Escanear Rastros Web") {
                         viewModel.scanPrivacy()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accentViolet)
+                    .buttonStyle(LumaPrimaryButtonStyle(tint: theme.accentViolet))
                     Spacer()
                 }
             } else {

@@ -57,15 +57,14 @@ public struct OnboardingModalView: View {
                             Button("Comprobar") {
                                 viewModel.refreshPermissions()
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(LumaSecondaryButtonStyle())
                             
                             Button("Abrir Ajustes") {
                                 if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
                                     NSWorkspace.shared.open(url)
                                 }
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(theme.accentLilac)
+                            .buttonStyle(LumaPrimaryButtonStyle(tint: theme.accentLilac))
                         }
                     }
                     

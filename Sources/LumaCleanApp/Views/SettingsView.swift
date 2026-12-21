@@ -61,8 +61,7 @@ public struct SettingsView: View {
                                 Button("Abrir Ajustes") {
                                     viewModel.openSystemSettings(for: "fda")
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .tint(theme.accentViolet)
+                                .buttonStyle(LumaPrimaryButtonStyle(tint: theme.accentViolet))
                                 .font(.system(size: 12))
                             } else {
                                 Text("Lectura comprobada")
@@ -285,8 +284,7 @@ public struct SettingsView: View {
                                 viewModel.addExcludedVolume(newExcludedVolume)
                                 newExcludedVolume = ""
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(theme.accentViolet)
+                            .buttonStyle(LumaPrimaryButtonStyle(tint: theme.accentViolet))
                         }
                         
                         if viewModel.excludedVolumes.isEmpty {
@@ -344,8 +342,7 @@ public struct SettingsView: View {
                                 viewModel.addWhitelistPath(newWhitelistItem)
                                 newWhitelistItem = ""
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(theme.accentViolet)
+                            .buttonStyle(LumaPrimaryButtonStyle(tint: theme.accentViolet))
                         }
                         
                         if viewModel.whitelist.isEmpty {

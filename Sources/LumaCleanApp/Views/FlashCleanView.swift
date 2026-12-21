@@ -32,8 +32,7 @@ public struct FlashCleanView: View {
                         viewModel.emptyTrash()
                         viewModel.showTrashNotice = false
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accentViolet)
+                    .buttonStyle(LumaPrimaryButtonStyle(tint: theme.accentViolet))
                     .font(.system(size: 11, weight: .bold))
                 }
                 .padding(12)
@@ -171,7 +170,7 @@ public struct FlashCleanView: View {
             Button("Cancelar Escaneo") {
                 viewModel.resetSmartScanToIdle()
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(LumaSecondaryButtonStyle())
             .tint(theme.accentLilac)
             
             Spacer()
@@ -191,7 +190,7 @@ public struct FlashCleanView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 12, weight: .bold))
-                        Text("Inicio")
+                        Text("Nuevo análisis")
                             .font(.system(size: 13, weight: .semibold))
                     }
                     .padding(.horizontal, 12)
@@ -391,15 +390,14 @@ public struct FlashCleanView: View {
                         viewModel.resetSmartScanToIdle()
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(LumaSecondaryButtonStyle())
                 .tint(theme.accentLilac)
                 
                 Button("Nuevo Escaneo") {
                     viewModel.showCleanCompleted = false
                     viewModel.startJunkScan()
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.accentViolet)
+                .buttonStyle(LumaPrimaryButtonStyle(tint: theme.accentViolet))
             }
             
             Spacer()

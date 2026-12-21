@@ -154,8 +154,7 @@ public struct RAMReportModalView: View {
                 Button("Entendido") {
                     viewModel.showRAMReportModal = false
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.accentViolet)
+                .buttonStyle(LumaPrimaryButtonStyle(tint: theme.accentViolet))
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 16)

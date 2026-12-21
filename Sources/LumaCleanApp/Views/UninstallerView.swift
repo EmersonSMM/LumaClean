@@ -14,22 +14,6 @@ public struct UninstallerView: View {
             FDAOnboardingBanner(viewModel: viewModel)
 // Header
             HStack {
-                Button(action: {
-                    viewModel.selectTab(.dashboard)
-                }) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "chevron.left")
-                        Text("Inicio")
-                    }
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(theme.backgroundCard)
-                    .foregroundColor(theme.textPrimary)
-                    .cornerRadius(8)
-                }
-                .buttonStyle(.plain)
-                
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Desinstalador de Aplicaciones")
                         .font(.system(size: 22, weight: .bold))
@@ -88,8 +72,7 @@ public struct UninstallerView: View {
                     Button("Escanear Aplicaciones") {
                         viewModel.startAppScan()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accentViolet)
+                    .buttonStyle(LumaPrimaryButtonStyle(tint: theme.accentViolet))
                     Spacer()
                 }
             } else {
