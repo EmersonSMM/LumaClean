@@ -68,6 +68,7 @@ swiftc -target "${BUILD_ARCH}-apple-macos14.0" \
   -Xlinker -rpath -Xlinker @executable_path \
   -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   Sources/LumaCleanApp/Theme/AppTheme.swift \
+  Sources/LumaCleanApp/Theme/Components.swift \
   Sources/LumaCleanApp/ViewModels/LumaCleanViewModel.swift \
   Sources/LumaCleanApp/ViewModels/NotificationService.swift \
   Sources/LumaCleanApp/Views/FDAOnboardingBanner.swift \
