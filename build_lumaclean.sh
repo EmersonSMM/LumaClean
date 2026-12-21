@@ -20,6 +20,7 @@ swiftc -target "${BUILD_ARCH}-apple-macos14.0" \
   Sources/LumaCleanCore/Security/FileOperations.swift \
   Sources/LumaCleanCore/Security/DeletionScope.swift \
   Sources/LumaCleanCore/Common/ScanDiagnostics.swift \
+  Sources/LumaCleanCore/Common/FastScanner.swift \
   Sources/LumaCleanCore/Storage/SettingsManager.swift \
   Sources/LumaCleanCore/Storage/AuditLogger.swift \
   Sources/LumaCleanCore/Common/Localization.swift \
@@ -68,6 +69,7 @@ swiftc -target "${BUILD_ARCH}-apple-macos14.0" \
   -Xlinker -rpath -Xlinker @executable_path \
   -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   Sources/LumaCleanApp/Theme/AppTheme.swift \
+  Sources/LumaCleanApp/Theme/Components.swift \
   Sources/LumaCleanApp/ViewModels/LumaCleanViewModel.swift \
   Sources/LumaCleanApp/ViewModels/NotificationService.swift \
   Sources/LumaCleanApp/Views/FDAOnboardingBanner.swift \

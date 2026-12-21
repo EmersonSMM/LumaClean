@@ -25,6 +25,7 @@ extension TestRunner {
             checkPermissionMatrix()
             checkUninstallerMatching(root)
             try await checkPrivacyCoversProfilesAndOpenBrowsers(root)
+            try await checkFastScannerMatchesTheDisk(root)
 } catch { assertTrue(false, "Regresión de pérdida de datos: \(error)") }
         print("   ✓ Riesgos de pérdida de datos cubiertos.")
     }
@@ -256,5 +257,48 @@ extension TestRunner {
         assertFalse(RAMOptimizerEngine.isClosable(bundleID: "com.apple.controlcenter", activationPolicy: .prohibited))
         assertFalse(RAMOptimizerEngine.isClosable(bundleID: "com.apple.finder", activationPolicy: .regular))
         assertFalse(RAMOptimizerEngine.isClosable(bundleID: nil, activationPolicy: .regular))
+    }
+
+    /// El recorrido rápido debe dar el tamaño real: enlaces simbólicos fuera, enlaces duros una sola vez, y nada de ruido de permisos.
+    private static func checkFastScannerMatchesTheDisk(_ root: URL) async throws {
+        let fm = FileManager.default
+        let tree = root.appendingPathComponent("tamanos")
+        try fm.createDirectory(at: tree.appendingPathComponent("a/b/c"), withIntermediateDirectories: true)
+        let block = Data(repeating: 7, count: 300_000)
+        try block.write(to: tree.appendingPathComponent("a/uno.bin"))
+        try block.write(to: tree.appendingPathComponent("a/b/dos.bin"))
+        try block.write(to: tree.appendingPathComponent("a/b/c/tres.bin"))
+        try fm.linkItem(at: tree.appendingPathComponent("a/uno.bin"), to: tree.appendingPathComponent("a/b/enlace-duro.bin"))
+        try fm.createSymbolicLink(at: tree.appendingPathComponent("a/simbolico"), withDestinationURL: tree.appendingPathComponent("a"))
+
+        let diagnostics = ScanDiagnostics()
+        let measured = FileInventory.size(tree, diagnostics: diagnostics)
+        var expected: Int64 = 0
+        for name in ["a/uno.bin", "a/b/dos.bin", "a/b/c/tres.bin"] {
+            var info = stat()
+            lstat(tree.appendingPathComponent(name).path, &info)
+            expected += Int64(info.st_blocks) * 512
+        }
+        assertEqual(measured, expected, "El tamaño suma cada archivo una vez, sin seguir el enlace simbólico ni repetir el enlace duro")
+        assertTrue(diagnostics.issues.isEmpty, "Una carpeta legible no genera avisos")
+
+        let engine = DiskAnalyzerEngine()
+        let node = await engine.analyze(rootURL: tree, maxDepth: 2) { _, _ in }
+        assertEqual(node?.sizeBytes ?? -1, expected, "El analizador coincide con la suma real")
+        assertTrue((node?.children.first?.isDirectory) == true && node?.children.count == 1, "Solo aparece la carpeta 'a' en el primer nivel")
+        let deeper = node?.children.first?.children.first { $0.name == "b" }
+        assertTrue(deeper != nil && deeper?.children.isEmpty == true, "En el último nivel visible la carpeta se mide sin crear nodos")
+
+        let locked = tree.appendingPathComponent("cerrada")
+        try fm.createDirectory(at: locked, withIntermediateDirectories: false)
+        try block.write(to: locked.appendingPathComponent("oculto.bin"))
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+        let lockedDiagnostics = ScanDiagnostics()
+        _ = FileInventory.size(tree, diagnostics: lockedDiagnostics)
+        assertTrue(lockedDiagnostics.issues.contains { $0.path.hasSuffix("/cerrada") && $0.accessDenied }, "Una carpeta sin permiso se avisa una vez")
+
+        assertTrue(ExpectedProtection.matches("/System/Volumes/Data/private/var/db/algo"), "Las rutas que macOS protege siempre no se avisan")
+        assertTrue(!ExpectedProtection.matches("/Users/alguien/Library/Containers/com.ejemplo"), "Las carpetas de usuario sí cuentan")
     }
 }

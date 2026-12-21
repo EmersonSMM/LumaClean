@@ -23,7 +23,7 @@ public struct LargeFilesView: View {
                         HStack(spacing: 5) {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 11, weight: .bold))
-                            Text("Inicio")
+                            Text("Nuevo análisis")
                                 .font(.system(size: 12, weight: .semibold))
                         }
                         .padding(.horizontal, 10)
@@ -81,7 +81,7 @@ public struct LargeFilesView: View {
                         }
                         .font(.system(size: 12, weight: .semibold))
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(LumaSecondaryButtonStyle())
                     .tint(theme.accentLilac)
                 }
             }
@@ -145,8 +145,7 @@ public struct LargeFilesView: View {
                     Button("Iniciar Búsqueda") {
                         viewModel.startLargeFilesScan()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accentViolet)
+                    .buttonStyle(LumaPrimaryButtonStyle(tint: theme.accentViolet))
                     Spacer()
                 }
             } else {
@@ -219,8 +218,7 @@ public struct LargeFilesView: View {
                     Button("Eliminar seleccionados") {
                         viewModel.deleteLargeFiles()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.statusDanger)
+                    .buttonStyle(LumaPrimaryButtonStyle(tint: theme.statusDanger))
                     .disabled(sel.isEmpty)
                 }
                 .padding(.horizontal, 24)

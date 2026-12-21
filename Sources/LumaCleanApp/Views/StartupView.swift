@@ -103,8 +103,7 @@ public struct StartupView: View {
                     Button("Recargar Elementos") {
                         viewModel.loadStartupItems()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(theme.accentViolet)
+                    .buttonStyle(LumaPrimaryButtonStyle(tint: theme.accentViolet))
                     Spacer()
                 }
             } else {

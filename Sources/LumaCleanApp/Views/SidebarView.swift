@@ -4,174 +4,167 @@ import LumaCleanCore
 public struct SidebarView: View {
     @ObservedObject var viewModel: LumaCleanViewModel
     @ObservedObject var theme = AppTheme.shared
-    
+    @State private var hovered: LumaTab?
+
     public init(viewModel: LumaCleanViewModel) {
         self.viewModel = viewModel
     }
-    
+
     public var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // Header con Logo LumaClean oficial
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(theme.accentGradient)
-                        .frame(width: 38, height: 38)
-                        .shadow(color: theme.accentLilac.opacity(0.4), radius: 6, x: 0, y: 2)
-                    
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundColor(.white)
-                }
-                
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("LumaClean")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-                        .foregroundColor(theme.textPrimary)
-                    Text("Clean & Optimize V2")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(theme.textMuted)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            
-            // Indicador de Modo Simulación si está activo
-            if viewModel.dryRunMode {
-                HStack(spacing: 6) {
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: 11))
-                    Text("MODO SIMULACIÓN")
-                        .font(.system(size: 10, weight: .bold))
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Color.blue.opacity(0.18))
-                .foregroundColor(.blue)
-                .cornerRadius(6)
-                .padding(.horizontal, 16)
-            }
-            
-            Divider()
-                .background(theme.borderSubtle)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 2)
-            
-            // Lista de pestañas ordenada según especificación V2
+        VStack(alignment: .leading, spacing: 0) {
+            header
+
             ScrollView {
-                VStack(spacing: 3) {
-                    ForEach(LumaTab.allCases) { tab in
-                        Button(action: {
-                            viewModel.selectTab(tab)
-                        }) {
-                            HStack(spacing: 12) {
-                                Image(systemName: tab.icon)
-                                    .font(.system(size: 14))
-                                    .frame(width: 20)
-                                    .foregroundColor(viewModel.selectedTab == tab ? .white : theme.accentLilac)
-                                
-                                Text(tab.rawValue)
-                                    .font(.system(size: 13, weight: viewModel.selectedTab == tab ? .semibold : .regular))
-                                    .foregroundColor(viewModel.selectedTab == tab ? .white : theme.textPrimary)
-                                
-                                Spacer()
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .fill(viewModel.selectedTab == tab ? theme.accentViolet : Color.clear)
-                            )
+                VStack(alignment: .leading, spacing: 10) {
+                    row(.dashboard)
+
+                    ForEach(LumaTab.SidebarSection.allCases) { section in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(section.rawValue.uppercased())
+                                .font(.system(size: 10, weight: .semibold))
+                                .tracking(0.8)
+                                .foregroundColor(theme.textMuted)
+                                .padding(.horizontal, 12)
+                                .padding(.bottom, 2)
+                            ForEach(section.tabs) { tab in row(tab) }
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 10)
-            }
-            
-            Spacer()
-            
-            // Notificación de Papelera si tiene archivos
-            if viewModel.trashSizeBytes > 0 {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Image(systemName: "trash")
-                            .font(.system(size: 11))
-                            .foregroundColor(theme.accentLilac)
-                        Text("Papelera: \(ByteCountFormatter.string(fromByteCount: viewModel.trashSizeBytes, countStyle: .file))")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(theme.textSecondary)
-                        Spacer()
-                    }
-                    
-                    Button(action: {
-                        viewModel.emptyTrash()
-                    }) {
-                        HStack {
-                            Spacer()
-                            Text("Vaciar Papelera")
-                                .font(.system(size: 10, weight: .bold))
-                            Spacer()
-                        }
-                        .padding(.vertical, 4)
-                        .background(theme.accentViolet.opacity(0.8))
-                        .foregroundColor(.white)
-                        .cornerRadius(5)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(10)
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(theme.backgroundCard)
-                )
-                .padding(.horizontal, 12)
-                .padding(.bottom, 4)
-            } else if !viewModel.trashChecked {
-                Button("Revisar Papelera") { viewModel.emptyTrash() }
-                    .font(.system(size: 11))
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 4)
+                .padding(.top, 6)
+                .padding(.bottom, 10)
             }
 
-            // Widget de unidades y discos (Múltiples discos y unidades - Sección 6)
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(viewModel.mountedVolumes.prefix(2)) { vol in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Image(systemName: vol.typeIcon)
-                                .font(.system(size: 11))
-                                .foregroundColor(vol.isNetworkShare ? theme.statusWarning : theme.textMuted)
-                            Text("\(vol.volumeName): \(vol.formattedFree) libres")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(theme.textSecondary)
-                                .lineLimit(1)
-                        }
-                        
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule()
-                                    .fill(theme.borderSubtle)
-                                    .frame(height: 4)
-                                
-                                Capsule()
-                                    .fill(vol.usagePercentage > 0.85 ? theme.statusWarning : theme.accentLilac)
-                                    .frame(width: geo.size.width * CGFloat(min(1.0, max(0.02, vol.usagePercentage))), height: 4)
-                            }
-                        }
-                        .frame(height: 4)
-                    }
-                }
+            VStack(spacing: 8) {
+                trashCard
+                volumesCard
+                Divider().background(theme.borderSubtle)
+                row(.settings)
             }
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(theme.backgroundCard)
-            )
-            .padding(.horizontal, 12)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 10)
         }
         .frame(minWidth: 230, idealWidth: 240, maxWidth: 270)
         .background(theme.backgroundSecondary)
+    }
+
+    // MARK: - Piezas
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(theme.accentGradient)
+                        .frame(width: 34, height: 34)
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(.white)
+                }
+                Text("LumaClean")
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .foregroundColor(theme.textPrimary)
+                Spacer()
+            }
+            if viewModel.dryRunMode {
+                Label("Simulación activa", systemImage: "eye.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(Color(red: 0.55, green: 0.78, blue: 1.0))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color(red: 0.25, green: 0.50, blue: 0.95).opacity(0.18)))
+                    .help("No se borra nada. Puedes desactivarlo en Ajustes.")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+
+    private func row(_ tab: LumaTab) -> some View {
+        let selected = viewModel.selectedTab == tab
+        return Button {
+            viewModel.selectTab(tab)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: tab.icon)
+                    .font(.system(size: 14))
+                    .frame(width: 20)
+                    .foregroundColor(selected ? .white : theme.accentLilac)
+                Text(tab.rawValue)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .foregroundColor(selected ? .white : theme.textPrimary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selected ? theme.accentViolet : (hovered == tab ? theme.backgroundCard : Color.clear))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in hovered = inside ? tab : (hovered == tab ? nil : hovered) }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var trashCard: some View {
+        if viewModel.trashSizeBytes > 0 {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Papelera: \(ByteCountFormatter.string(fromByteCount: viewModel.trashSizeBytes, countStyle: .file))",
+                      systemImage: "trash")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(theme.textSecondary)
+                Button("Vaciar Papelera") { viewModel.emptyTrash() }
+                    .buttonStyle(LumaSecondaryButtonStyle())
+                    .frame(maxWidth: .infinity)
+            }
+            .lumaCard(padding: 10)
+        } else if !viewModel.trashChecked {
+            Button {
+                viewModel.emptyTrash()
+            } label: {
+                Label("Revisar Papelera", systemImage: "trash")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(LumaSecondaryButtonStyle())
+        }
+    }
+
+    private var volumesCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(viewModel.mountedVolumes.prefix(2)) { vol in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Image(systemName: vol.typeIcon)
+                            .font(.system(size: 11))
+                            .foregroundColor(vol.isNetworkShare ? theme.statusWarning : theme.textMuted)
+                        Text(vol.volumeName)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(theme.textSecondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text("\(vol.formattedFree) libres")
+                            .font(.system(size: 11))
+                            .foregroundColor(vol.usagePercentage > 0.9 ? theme.statusWarning : theme.textMuted)
+                            .lineLimit(1)
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(theme.borderSubtle)
+                            Capsule()
+                                .fill(vol.usagePercentage > 0.85 ? theme.statusWarning : theme.accentLilac)
+                                .frame(width: geo.size.width * CGFloat(min(1.0, max(0.02, vol.usagePercentage))))
+                        }
+                    }
+                    .frame(height: 4)
+                    .accessibilityLabel("\(vol.volumeName), \(vol.formattedFree) libres")
+                }
+            }
+        }
+        .lumaCard(padding: 10)
     }
 }

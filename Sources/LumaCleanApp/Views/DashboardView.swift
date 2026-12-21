@@ -30,19 +30,10 @@ public struct DashboardView: View {
                         Button(action: {
                             viewModel.prepareRAMOptimization()
                         }) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "bolt.fill")
-                                Text(viewModel.isOptimizingRAM ? "Cerrando..." : "Liberar memoria")
-                            }
-                            .font(.system(size: 12, weight: .bold))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(theme.accentViolet)
-                            .foregroundColor(.white)
-                            .cornerRadius(8)
+                            Label(viewModel.isOptimizingRAM ? "Cerrando…" : "Liberar memoria", systemImage: "bolt.fill")
                         }
                         .disabled(viewModel.isOptimizingRAM)
-                        .buttonStyle(.plain)
+                        .buttonStyle(LumaSecondaryButtonStyle())
                     }
                     .padding(.horizontal, 28)
                     .padding(.top, 24)
@@ -72,7 +63,7 @@ public struct DashboardView: View {
                             icon: viewModel.hasFDA ? "checkmark.shield.fill" : "exclamationmark.shield.fill",
                             color: viewModel.hasFDA ? theme.statusSuccess : theme.textMuted,
                             title: "Seguridad y TCC",
-                            value: viewModel.hasFDA ? "Acceso Total Activo" : "Sin Acceso Total",
+                            value: viewModel.hasFDA ? "Acceso total" : "Sin acceso total",
                             subtitle: viewModel.useTrash ? "Destino: Papelera" : "Destino: Purga Inmediata"
                         )
                     }
@@ -166,7 +157,8 @@ struct StartupModalWrapper: View {
                 Button("Cerrar") {
                     viewModel.showStartupSheet = false
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(LumaSecondaryButtonStyle())
+                .keyboardShortcut(.cancelAction)
             }
             .padding(16)
             .background(theme.backgroundSecondary)
@@ -204,21 +196,21 @@ struct MetricTile: View {
                     .font(.system(size: 11))
                     .foregroundColor(theme.textMuted)
                 Text(value)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundColor(theme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Text(subtitle)
-                    .font(.system(size: 10))
+                    .font(.system(size: 11))
                     .foregroundColor(theme.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
-            Spacer()
+            Spacer(minLength: 0)
         }
-        .padding(14)
-        .background(theme.backgroundCard)
-        .cornerRadius(10)
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(theme.borderSubtle, lineWidth: 1)
-        )
+        .frame(height: 64)
+        .lumaCard()
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -238,15 +230,12 @@ struct QuickActionCard: View {
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(theme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
-            .background(theme.backgroundCard)
-            .cornerRadius(10)
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(theme.borderSubtle, lineWidth: 1)
-            )
+            .frame(height: 70)
+            .lumaCard(padding: 12)
         }
         .buttonStyle(.plain)
     }

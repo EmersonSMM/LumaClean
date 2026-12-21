@@ -34,23 +34,22 @@ public final class ScanDiagnostics: @unchecked Sendable {
 public enum FileInventory {
     /// Tamaño asignado de archivos regulares, sin seguir symlinks ni duplicar hardlinks.
     public static func size(_ url: URL, diagnostics: ScanDiagnostics, optional: Bool = false) -> Int64 {
-        var identities = Set<String>()
-        return measure(url, diagnostics: diagnostics, optional: optional, identities: &identities)
-    }
-    private static func measure(_ url: URL, diagnostics: ScanDiagnostics, optional: Bool, identities: inout Set<String>) -> Int64 {
-        if Task.isCancelled || SecurityGuard.excludedFromScan(url, settings: SettingsManager.shared.settings) { return 0 }
-        do {
-            let values = try url.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey, .fileAllocatedSizeKey, .fileSizeKey])
-            if values.isSymbolicLink == true { return 0 }
-            if values.isDirectory == true {
-                return try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil).reduce(0) {
-                    $0 + measure($1, diagnostics: diagnostics, optional: false, identities: &identities)
-                }
-            }
-            guard values.isRegularFile == true else { return 0 }
-            let snapshot = try FileSnapshot.capture(url)
-            guard identities.insert("\(snapshot.device):\(snapshot.inode)").inserted else { return 0 }
-            return Int64(values.fileAllocatedSize ?? values.fileSize ?? 0)
-        } catch { diagnostics.record(url, error, optional: optional); return 0 }
+        if Task.isCancelled { return 0 }
+        let path = url.path
+        var info = stat()
+        guard lstat(path, &info) == 0 else {
+            diagnostics.record(url, POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO), optional: optional)
+            return 0
+        }
+        let context = ScanContext(diagnostics: diagnostics, settings: SettingsManager.shared.settings, rootDevice: nil)
+        if context.isExcluded(path) { return 0 }
+        switch info.st_mode & S_IFMT {
+        case S_IFDIR:
+            return context.directorySize(path)
+        case S_IFREG:
+            return Int64(info.st_blocks) * 512
+        default:
+            return 0
+        }
     }
 }

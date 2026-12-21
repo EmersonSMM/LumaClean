@@ -90,7 +90,7 @@ public struct RAMProcessModalView: View {
                 Button("Cancelar") {
                     viewModel.showRAMProcessModal = false
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(LumaSecondaryButtonStyle())
                 
                 Spacer()
                 

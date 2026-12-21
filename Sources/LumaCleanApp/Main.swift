@@ -18,7 +18,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         
         // Bloqueo de instancia única: si ya hay otra instancia, enfocarla y salir
         let currentPID = ProcessInfo.processInfo.processIdentifier
-        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.antigravity.LumaClean")
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "com.antigravity.LumaClean")
         for app in apps where app.processIdentifier != currentPID {
             if app.bundleURL?.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL {
                 app.activate(options: [.activateAllWindows])
@@ -143,6 +143,7 @@ struct LumaCleanApp: App {
             } detail: {
                 GeometryReader { bounds in
                 VStack(spacing: 0) {
+                    if viewModel.dryRunMode { DryRunStrip() }
                     ScanStatusBanner(viewModel: viewModel)
                     Group {
                     switch viewModel.selectedTab {
@@ -177,7 +178,7 @@ struct LumaCleanApp: App {
                 }
                 .navigationTitle(viewModel.selectedTab.rawValue)
             }
-            .frame(minWidth: 980, minHeight: 640)
+            .frame(minWidth: 980, minHeight: 720)
             .sheet(isPresented: $viewModel.showOnboarding) {
                 OnboardingModalView(viewModel: viewModel)
             }

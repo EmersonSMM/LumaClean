@@ -39,7 +39,7 @@ public struct DuplicatesView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 11, weight: .bold))
-                        Text("Inicio")
+                        Text("Nuevo análisis")
                             .font(.system(size: 12, weight: .semibold))
                     }
                     .padding(.horizontal, 10)
@@ -98,7 +98,7 @@ public struct DuplicatesView: View {
                 Button(viewModel.selectedDuplicateCount == 0 ? "Marcar copias" : "Desmarcar") {
                     viewModel.setAllDuplicateCopiesSelected(viewModel.selectedDuplicateCount == 0)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(LumaSecondaryButtonStyle())
 
                 Button(action: {
                     viewModel.deleteDuplicates()
@@ -168,8 +168,7 @@ public struct DuplicatesView: View {
             Button("Iniciar Análisis de Duplicados") {
                 viewModel.startDuplicateScan()
             }
-            .buttonStyle(.borderedProminent)
-            .tint(theme.accentViolet)
+            .buttonStyle(LumaPrimaryButtonStyle(tint: theme.accentViolet))
             Spacer()
         }
     }

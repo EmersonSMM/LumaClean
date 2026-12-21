@@ -112,8 +112,7 @@ public struct EmptyTrashModalView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.statusDanger)
+                .buttonStyle(LumaPrimaryButtonStyle(tint: theme.statusDanger))
                 .disabled(viewModel.isEmptyingTrash)
 }
         }
