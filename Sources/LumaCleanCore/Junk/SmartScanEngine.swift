@@ -110,15 +110,15 @@ public final class SmartScanEngine {
     private let fileManager = FileManager.default
     public let diagnostics = ScanDiagnostics()
     
-    public init() {}
-    
+    private let home: URL
+    public init(home: URL = DeletionScope.realHome) { self.home = home }
+
     /// Escanea las categorías de limpieza de forma asíncrona
     public func scan(
         progress: @escaping (String, Double) -> Void
     ) async -> [LumaJunkGroup] {
         diagnostics.reset()
         var groups: [LumaJunkGroup] = []
-        let home = fileManager.homeDirectoryForCurrentUser
         let settings = SettingsManager.shared.settings
         
         let allCategories = LumaJunkCategory.allCases.filter { cat in
@@ -131,7 +131,7 @@ public final class SmartScanEngine {
             let frac = total > 0 ? Double(idx) / total : 0.0
             progress("Escaneando \(cat.rawValue)...", frac)
             
-            let items = await scanCategory(cat, home: home, whitelist: settings.whitelist)
+            let items = await scanCategory(cat, whitelist: settings.whitelist)
             if !items.isEmpty {
                 groups.append(LumaJunkGroup(category: cat, items: items))
             }
@@ -149,72 +149,38 @@ public final class SmartScanEngine {
         }
     }
     
-    private func scanCategory(_ category: LumaJunkCategory, home: URL, whitelist: [String]) async -> [LumaJunkItem] {
-        var targets: [URL] = []
-        
-        switch category {
-        case .userCaches:
-            targets.append(home.appendingPathComponent("Library/Caches", isDirectory: true))
-        case .systemLogs:
-            targets.append(home.appendingPathComponent("Library/Logs", isDirectory: true))
-            targets.append(URL(fileURLWithPath: "/Library/Logs/DiagnosticReports", isDirectory: true))
-        case .trash:
-            // Unificado con SystemMetrics para total exactitud
-            targets.append(home.appendingPathComponent(".Trash", isDirectory: true))
-        case .xcodeJunk:
-            targets.append(home.appendingPathComponent("Library/Developer/Xcode/DerivedData", isDirectory: true))
-            targets.append(home.appendingPathComponent("Library/Developer/Xcode/Archives", isDirectory: true))
-            targets.append(home.appendingPathComponent("Library/Developer/Xcode/iOS DeviceSupport", isDirectory: true))
-        case .mailDownloads:
-            targets.append(home.appendingPathComponent("Library/Containers/com.apple.mail/Data/Library/Mail Downloads", isDirectory: true))
-            targets.append(home.appendingPathComponent("Library/Containers/com.readdle.SparkDesktop.appstore/Data/Library/Caches/Spark Desktop/messagesData", isDirectory: true))
-            targets.append(home.appendingPathComponent("Library/Containers/com.microsoft.Outlook/Data/tmp/Outlook Temp", isDirectory: true))
-        case .browserCaches:
-            targets.append(home.appendingPathComponent("Library/Caches/Google/Chrome/Default/Cache", isDirectory: true))
-            targets.append(home.appendingPathComponent("Library/Caches/BraveSoftware/Brave-Browser/Default/Cache", isDirectory: true))
-            targets.append(home.appendingPathComponent("Library/Containers/com.apple.Safari/Data/Library/Caches", isDirectory: true))
-            targets.append(home.appendingPathComponent("Library/Caches/Firefox/Profiles", isDirectory: true))
-        }
-        
+    /// Cada elemento es un hijo de la carpeta de la categoría; la carpeta en sí nunca se ofrece.
+    private func scanCategory(_ category: LumaJunkCategory, whitelist: [String]) async -> [LumaJunkItem] {
         var scannedItems: [LumaJunkItem] = []
-        let resourceKeys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .fileSizeKey, .contentModificationDateKey, .isDirectoryKey]
-        
-        for target in targets {
+        let resourceKeys: [URLResourceKey] = [.contentModificationDateKey, .isSymbolicLinkKey]
+        // Solo las cachés grandes merecen aparecer una a una.
+        let threshold: Int64 = category == .userCaches || category == .xcodeJunk ? 1024 * 1024 : 0
+
+        for target in DeletionScope.junkRoots(category, home: home) {
             if SecurityGuard.excludedFromScan(target, settings: SettingsManager.shared.settings) { continue }
-            if category == .userCaches || category == .xcodeJunk || category == .trash {
-                do {
-                    let contents = try fileManager.contentsOfDirectory(at: target, includingPropertiesForKeys: resourceKeys, options: [])
-                    for item in contents {
-                        if SecurityGuard.excludedFromScan(item, settings: SettingsManager.shared.settings) { continue }
-                        let (isSafe, _) = SecurityGuard.validate(url: item, whitelist: whitelist)
-                        guard isSafe else { continue }
-                        
-                        let size = calculateSize(of: item)
-                        // Para la papelera mostramos todo; para cachés grandes > 1MB
-                        let threshold: Int64 = (category == .trash) ? 0 : (1024 * 1024)
-                        if size > threshold {
-                            let vals = try? item.resourceValues(forKeys: [.contentModificationDateKey])
-                            let modDate = vals?.contentModificationDate ?? Date()
-                            scannedItems.append(LumaJunkItem(url: item, size: size, category: category, modificationDate: modDate, isSelected: category != .trash && category != .mailDownloads && !item.path.contains("/Archives/")))
-                        }
-                    }
-                } catch { diagnostics.record(target, error, optional: true) }
-            } else {
-                let (isSafe, _) = SecurityGuard.validate(url: target, whitelist: whitelist)
-                if isSafe {
-                    let size = FileInventory.size(target, diagnostics: diagnostics, optional: true)
-                    if size > 0 {
-                        let vals = try? target.resourceValues(forKeys: [.contentModificationDateKey])
-                        let modDate = vals?.contentModificationDate ?? Date()
-                        scannedItems.append(LumaJunkItem(url: target, size: size, category: category, modificationDate: modDate, isSelected: category != .mailDownloads))
-                    }
+            // Sin permiso de escritura (p. ej. /Library/Logs) no se ofrece: solo daría errores.
+            if fileManager.fileExists(atPath: target.path) && !fileManager.isWritableFile(atPath: target.path) { continue }
+            do {
+                let contents = try fileManager.contentsOfDirectory(at: target, includingPropertiesForKeys: resourceKeys, options: [])
+                for item in contents {
+                    if Task.isCancelled { break }
+                    if SecurityGuard.excludedFromScan(item, settings: SettingsManager.shared.settings) { continue }
+                    let values = try? item.resourceValues(forKeys: Set(resourceKeys))
+                    if values?.isSymbolicLink == true { continue }
+                    guard SecurityGuard.validate(url: item, whitelist: whitelist).isSafe else { continue }
+
+                    let size = calculateSize(of: item)
+                    guard size > threshold || category == .trash else { continue }
+                    let keep = category == .trash || category == .mailDownloads || item.path.contains("/Archives/")
+                    scannedItems.append(LumaJunkItem(url: item, size: size, category: category,
+                                                     modificationDate: values?.contentModificationDate ?? Date(), isSelected: !keep))
                 }
-            }
+            } catch { diagnostics.record(target, error, optional: true) }
         }
-        
+
         return scannedItems.sorted { $0.size > $1.size }
     }
-    
+
     public func calculateSize(of url: URL) -> Int64 {
         FileInventory.size(url, diagnostics: diagnostics)
     }
@@ -235,7 +201,7 @@ public final class SmartScanEngine {
         for (index, item) in selected.enumerated() {
             if Task.isCancelled { errors.append("Limpieza cancelada; quedan elementos sin procesar."); break }
             progress(item, Double(index) / Double(max(1, selected.count)))
-            let result = FileOperations.run([FileOperationTarget(url: item.url, size: item.size, snapshot: item.snapshot)], module: "SmartScan", settings: settings, permanently: item.category == .trash)
+            let result = FileOperations.run([FileOperationTarget(url: item.url, size: item.size, snapshot: item.snapshot)], module: "SmartScan", settings: settings, scope: .junk(home: home), permanently: item.category == .trash)
             bytes += result.cleanedBytes; errors += result.errors
         }
         let observed = volumes.reduce(Int64(0)) { value, entry in

@@ -10,17 +10,17 @@ public struct FDAOnboardingBanner: View {
     }
     
     public var body: some View {
-        if !viewModel.hasFDA {
+        if let need = viewModel.missingPermissions.first, !viewModel.dismissedPermissionBanners.contains(viewModel.selectedTab) {
             HStack(spacing: 12) {
                 Image(systemName: "exclamationmark.shield.fill")
                     .foregroundColor(theme.statusWarning)
                     .font(.system(size: 16))
                 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Comprobar acceso a carpetas protegidas")
+                    Text("Resultado parcial sin un permiso opcional")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(theme.textPrimary)
-                    Text(!viewModel.isInstalledInApplications ? "Estás usando la copia del proyecto. Cierra esta copia y abre /Applications/LumaClean.app." : viewModel.diskAccessSummary)
+                    Text(need.withoutIt + (viewModel.isInstalledInApplications ? "" : " Esta copia no está en /Applications; macOS puede no conservar el permiso entre aperturas."))
                         .font(.system(size: 11))
                         .foregroundColor(theme.textMuted)
                 }
@@ -28,8 +28,9 @@ public struct FDAOnboardingBanner: View {
                 Spacer()
                 
                 Button("Diagnóstico") { viewModel.showDiskAccessDetails() }
+                Button("Continuar sin él") { viewModel.dismissedPermissionBanners.insert(viewModel.selectedTab) }
                 Button(action: {
-                    viewModel.refreshSystemStats()
+                    viewModel.refreshPermissions()
                 }) {
                     Text("Comprobar")
                         .font(.system(size: 11, weight: .medium))
@@ -112,7 +113,7 @@ public struct ConfirmationModalView: View {
                         .font(.system(size: 13))
                         .foregroundColor(theme.textSecondary)
                     Spacer()
-                    Text(viewModel.dryRunMode ? "Simulado (Registro local)" : (viewModel.confirmPermanentOverride ? "Incluye vaciado permanente de Papelera" : (viewModel.useTrash ? "Papelera de macOS" : "Borrado Inmediato y Permanente")))
+                    Text(viewModel.dryRunMode ? "Simulado (Registro local)" : (viewModel.confirmPermanentOverride ? "Borrado permanente (no pasa por la Papelera)" : (viewModel.useTrash ? "Papelera de macOS" : "Borrado Inmediato y Permanente")))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(viewModel.dryRunMode ? theme.accentLilac : (viewModel.useTrash ? theme.accentLilac : theme.statusDanger))
                 }
@@ -121,6 +122,18 @@ public struct ConfirmationModalView: View {
             .background(theme.backgroundCard)
             .cornerRadius(8)
             
+            if !viewModel.confirmPaths.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(viewModel.confirmPaths.prefix(5), id: \.self) { path in
+                        Text(path).lineLimit(1).truncationMode(.middle)
+                    }
+                    if viewModel.confirmPaths.count > 5 { Text("… y \(viewModel.confirmPaths.count - 5) más") }
+                }
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundColor(theme.textMuted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             if (!viewModel.useTrash || viewModel.confirmPermanentOverride) && !viewModel.dryRunMode {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.octagon.fill")
@@ -161,15 +174,14 @@ public struct ConfirmationModalView: View {
                     viewModel.showConfirmModal = false
                     viewModel.onConfirmAction?()
                 }) {
-                    Text(viewModel.dryRunMode ? "Ejecutar Simulación" : (viewModel.confirmPermanentOverride ? "Confirmar vaciado permanente" : (viewModel.useTrash ? "Mover a la Papelera" : "Purgar Definitivamente")))
+                    Text(viewModel.dryRunMode ? "Ejecutar Simulación" : (viewModel.confirmPermanentOverride ? "Confirmar borrado permanente" : (viewModel.useTrash ? "Mover a la Papelera" : "Purgar Definitivamente")))
                         .font(.system(size: 13, weight: .bold))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(viewModel.dryRunMode ? theme.accentViolet : (viewModel.useTrash ? theme.accentViolet : theme.statusDanger))
-                .keyboardShortcut(.defaultAction)
-            }
+}
         }
         .padding(24)
         .frame(width: 460)

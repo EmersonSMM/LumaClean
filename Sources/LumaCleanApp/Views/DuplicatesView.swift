@@ -94,13 +94,18 @@ public struct DuplicatesView: View {
                     .font(.system(size: 12, weight: .medium))
                 }
                 .frame(width: 200)
-                
+
+                Button(viewModel.selectedDuplicateCount == 0 ? "Marcar copias" : "Desmarcar") {
+                    viewModel.setAllDuplicateCopiesSelected(viewModel.selectedDuplicateCount == 0)
+                }
+                .buttonStyle(.bordered)
+
                 Button(action: {
                     viewModel.deleteDuplicates()
                 }) {
                     HStack(spacing: 6) {
                         Image(systemName: "trash")
-                        Text("Purgar (\(ByteCountFormatter.string(fromByteCount: viewModel.totalDuplicateWastedSize, countStyle: .file)))")
+                        Text("Eliminar (\(ByteCountFormatter.string(fromByteCount: viewModel.selectedDuplicateSize, countStyle: .file)))")
                     }
                     .font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 14)
@@ -110,8 +115,9 @@ public struct DuplicatesView: View {
                     .cornerRadius(8)
                 }
                 .buttonStyle(.plain)
+                .disabled(viewModel.selectedDuplicateCount == 0)
             }
-            
+
             Button(action: {
                 viewModel.startDuplicateScan()
             }) {

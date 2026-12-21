@@ -215,12 +215,13 @@ public final class StartupEngine {
         let settings = SettingsManager.shared.settings
         do {
             try controller.validate(item, settings: settings)
+            guard DeletionScope.startup().allows(item.plistURL) else { throw FileOperationError.rejected("Solo se eliminan LaunchAgents") }
             if !settings.dryRunMode {
                 guard fileManager.isWritableFile(atPath: item.plistURL.deletingLastPathComponent().path) else { throw FileOperationError.rejected("No hay permisos de escritura para retirar el plist; requiere administrador") }
             }
             try controller.unload(item, settings: settings)
         } catch { return (false, error.localizedDescription) }
-        let result = FileOperations.run([FileOperationTarget(url: item.plistURL, size: item.snapshot?.size ?? 0, snapshot: item.snapshot)], module: "Inicio", settings: SettingsManager.shared.settings)
+        let result = FileOperations.run([FileOperationTarget(url: item.plistURL, size: item.snapshot?.size ?? 0, snapshot: item.snapshot)], module: "Inicio", settings: SettingsManager.shared.settings, scope: .startup())
         return (result.errors.isEmpty, result.errors.isEmpty ? "Elemento procesado; servicio descargado (sin cambios en simulación)." : result.errors.joined(separator: "\n"))
     }
 }

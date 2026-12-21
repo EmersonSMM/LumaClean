@@ -2,12 +2,13 @@ import Foundation
 import Darwin
 
 public final class FileShredderEngine {
-    public init() {}
+    private let scope: DeletionScope
+    public init(scope: DeletionScope = .userFiles()) { self.scope = scope }
     /// Sobrescritura lógica. No garantiza eliminación física en SSD, snapshots o copias.
     public func shred(url: URL, passes: Int = 1) -> (success: Bool, message: String) {
         let settings = SettingsManager.shared.settings
         do {
-            try FileOperations.validateTree(url, settings: settings)
+            try FileOperations.validateTree(url, settings: settings, scope: scope)
             let snapshot = try FileSnapshot.capture(url)
             var info = stat()
             guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
@@ -36,7 +37,7 @@ public final class FileShredderEngine {
             }
             let current = try FileSnapshot.capture(url)
             guard current.device == snapshot.device, current.inode == snapshot.inode else { throw FileOperationError.rejected("La ruta fue sustituida durante la sobrescritura") }
-            _ = try FileOperations.remove(FileOperationTarget(url: url, size: current.size, snapshot: current), settings: settings, permanently: true)
+            _ = try FileOperations.remove(FileOperationTarget(url: url, size: current.size, snapshot: current), settings: settings, scope: scope, permanently: true)
             AuditLogger.shared.log(module: "Triturador", filePath: url.path, sizeBytes: snapshot.size, action: "OverwrittenAndDeleted", success: true)
             return (true, "Archivo sobrescrito y eliminado. Pueden persistir copias en SSD, snapshots y respaldos.")
         } catch {

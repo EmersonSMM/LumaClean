@@ -11,7 +11,8 @@ public struct UninstallerView: View {
     
     public var body: some View {
         VStack(spacing: 0) {
-            // Header
+            FDAOnboardingBanner(viewModel: viewModel)
+// Header
             HStack {
                 Button(action: {
                     viewModel.selectTab(.dashboard)
@@ -182,7 +183,7 @@ public struct UninstallerView: View {
                                 }) {
                                     HStack(spacing: 6) {
                                         Image(systemName: "trash")
-                                        Text("Desinstalar (\(selected.formattedTotalSize))")
+                                        Text("Desinstalar marcados (\(ByteCountFormatter.string(fromByteCount: selected.selectedSize, countStyle: .file)))")
                                     }
                                     .font(.system(size: 12, weight: .bold))
                                     .padding(.horizontal, 12)
@@ -192,6 +193,7 @@ public struct UninstallerView: View {
                                     .cornerRadius(6)
                                 }
                                 .buttonStyle(.plain)
+                                .disabled(!selected.relatedFiles.contains { $0.isSelected })
                             }
                             .padding(.horizontal, 20)
                             .padding(.top, 16)
@@ -240,6 +242,11 @@ public struct UninstallerView: View {
                             List {
                                 ForEach(selected.relatedFiles) { file in
                                     HStack(spacing: 10) {
+                                        Toggle("", isOn: Binding(get: { file.isSelected }, set: { _ in viewModel.toggleAppFile(file.id) }))
+                                            .toggleStyle(.checkbox)
+                                            .labelsHidden()
+                                            .disabled(file.requiresAdmin || selected.isProtectedSystemApp)
+
                                         Image(systemName: file.type.iconName)
                                             .font(.system(size: 14))
                                             .foregroundColor(theme.accentLilac)
@@ -253,8 +260,21 @@ public struct UninstallerView: View {
                                                 .font(.system(size: 10))
                                                 .foregroundColor(theme.textMuted)
                                                 .lineLimit(1)
+                                            if file.requiresAdmin {
+                                                Text("Requiere administrador; no se puede borrar desde aquí.")
+                                                    .font(.system(size: 10))
+                                                    .foregroundColor(theme.statusWarning)
+                                            } else if file.matchedByName {
+                                                Text("Coincide solo por el nombre; revísalo antes de marcarlo.")
+                                                    .font(.system(size: 10))
+                                                    .foregroundColor(theme.statusWarning)
+                                            } else if file.type == .groupContainers {
+                                                Text("Compartido: otras apps del mismo autor podrían usarlo.")
+                                                    .font(.system(size: 10))
+                                                    .foregroundColor(theme.statusWarning)
+                                            }
                                         }
-                                        
+
                                         Spacer()
                                         
                                         Text(file.formattedSize)

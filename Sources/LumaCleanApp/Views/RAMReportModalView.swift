@@ -17,7 +17,7 @@ public struct RAMReportModalView: View {
                     Text("Reporte de Liberación de Memoria")
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(theme.textPrimary)
-                    Text("Resumen detallado de memoria liberada y procesos finalizados")
+                    Text(viewModel.ramReport?.simulated == true ? "Simulación: no se cerró ninguna aplicación" : "Memoria medida antes y después, y aplicaciones cerradas")
                         .font(.system(size: 12))
                         .foregroundColor(theme.textSecondary)
                 }
@@ -84,12 +84,12 @@ public struct RAMReportModalView: View {
                         
                         // Lista de Procesos Cerrados
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Procesos Cerrados (\(report.closedProcesses.count)):")
+                            Text(report.simulated ? "Se cerrarían (\(report.closedProcesses.count)):" : "Aplicaciones cerradas (\(report.closedProcesses.count)):")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundColor(theme.textPrimary)
                             
                             if report.closedProcesses.isEmpty {
-                                Text("No se seleccionaron procesos de usuario para cerrar; se purgaron páginas inactivas de la memoria del kernel.")
+                                Text("No se cerró ninguna aplicación.")
                                     .font(.system(size: 12))
                                     .foregroundColor(theme.textMuted)
                                     .padding(.vertical, 4)
@@ -119,7 +119,7 @@ public struct RAMReportModalView: View {
                         // Lista de Procesos Protegidos / No Cerrados
                         if !report.failedProcesses.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("Procesos Protegidos por el Sistema (\(report.failedProcesses.count)):")
+                                Text("No se cerraron (\(report.failedProcesses.count)):")
                                     .font(.system(size: 13, weight: .bold))
                                     .foregroundColor(theme.statusWarning)
                                 

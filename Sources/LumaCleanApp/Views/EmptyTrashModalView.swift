@@ -62,7 +62,7 @@ public struct EmptyTrashModalView: View {
                     Image(systemName: "exclamationmark.triangle")
                         .font(.system(size: 11))
                         .foregroundColor(theme.statusWarning)
-                    Text("Solo se vaciará el contenido de la Papelera (~/.Trash). Ningún archivo de otras ubicaciones será modificado.")
+                    Text("Se borrará permanentemente el contenido de estas papeleras, incluidas las de discos externos:\n" + viewModel.trashLocations.joined(separator: "\n"))
                         .font(.system(size: 11))
                         .foregroundColor(theme.textMuted)
                 }
@@ -115,12 +115,12 @@ public struct EmptyTrashModalView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(theme.statusDanger)
                 .disabled(viewModel.isEmptyingTrash)
-                .keyboardShortcut(.defaultAction)
-            }
+}
         }
         .padding(24)
         .frame(width: 460)
         .background(theme.backgroundSecondary)
         .cornerRadius(14)
-    }
+        .interactiveDismissDisabled(viewModel.isEmptyingTrash)
+}
 }

@@ -84,49 +84,29 @@ public struct ToolkitView: View {
                 Spacer()
             }
             
-            Text("Inspecciona tareas en segundo plano, helpers y actualizadores prescindibles y purga memoria inactiva.")
+            Text("Muestra las aplicaciones abiertas y su memoria; tú decides cuáles cerrar.")
                 .font(.system(size: 12))
                 .foregroundColor(theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             
             Spacer()
             
-            HStack(spacing: 10) {
-                Button(action: {
-                    viewModel.purgeRAMSmart()
-                }) {
-                    HStack {
-                        Spacer()
-                        Image(systemName: "bolt.fill")
-                        Text(viewModel.isOptimizingRAM ? "Optimizando..." : "Purgar RAM (1 Clic)")
-                            .font(.system(size: 12, weight: .bold))
-                        Spacer()
-                    }
-                    .padding(.vertical, 8)
-                    .background(theme.accentViolet)
-                    .foregroundColor(.white)
-                    .cornerRadius(6)
+            Button(action: {
+                viewModel.prepareRAMOptimization()
+            }) {
+                HStack {
+                    Spacer()
+                    Text(viewModel.isOptimizingRAM ? "Cerrando..." : "Elegir apps a cerrar")
+                        .font(.system(size: 12, weight: .semibold))
+                    Spacer()
                 }
-                .disabled(viewModel.isOptimizingRAM)
-                .buttonStyle(.plain)
-                
-                Button(action: {
-                    viewModel.prepareRAMOptimization()
-                }) {
-                    Text("Ver Procesos")
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(theme.backgroundSecondary)
-                        .foregroundColor(theme.accentLilac)
-                        .cornerRadius(6)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .stroke(theme.borderSubtle, lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
+                .padding(.vertical, 8)
+                .background(theme.accentViolet)
+                .foregroundColor(.white)
+                .cornerRadius(6)
             }
+            .disabled(viewModel.isOptimizingRAM)
+            .buttonStyle(.plain)
             .padding(.bottom, 2)
         }
         .padding(16)
@@ -158,7 +138,7 @@ public struct ToolkitView: View {
                 Spacer()
             }
             
-            Text("Controla LaunchAgents, LaunchDaemons y Login Items que arrancan automáticamente con el equipo.")
+            Text("Controla los LaunchAgents y LaunchDaemons que arrancan con el equipo. Los ítems de inicio de sesión se gestionan en Ajustes del Sistema.")
                 .font(.system(size: 12))
                 .foregroundColor(theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

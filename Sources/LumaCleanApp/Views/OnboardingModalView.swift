@@ -35,27 +35,6 @@ public struct OnboardingModalView: View {
             .padding(.top, 10)
             
             VStack(spacing: 16) {
-                // 1. Selector de Idioma
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Idioma de la Aplicación")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(theme.textPrimary)
-                        Text("Selecciona Español o Inglés")
-                            .font(.system(size: 11))
-                            .foregroundColor(theme.textMuted)
-                    }
-                    Spacer()
-                    Picker("", selection: $viewModel.language) {
-                        Text("Español").tag("es")
-                        Text("English").tag("en")
-                    }
-                    .frame(width: 120)
-                }
-                .padding(12)
-                .background(theme.backgroundCard)
-                .cornerRadius(8)
-                
                 // 2. Permiso de Acceso Total al Disco (FDA)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 12) {
@@ -67,7 +46,7 @@ public struct OnboardingModalView: View {
                             Text("Acceso Total al Disco (FDA)")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundColor(theme.textPrimary)
-                            Text(viewModel.hasFDA ? "Permiso otorgado correctamente." : "Necesario para examinar cachés protegidas y correo.")
+                            Text(viewModel.hasFDA ? "Permiso otorgado correctamente." : "Opcional. Sin él, Smart Scan y Privacidad no incluyen la Papelera, Mail ni Safari.")
                                 .font(.system(size: 11))
                                 .foregroundColor(theme.textMuted)
                         }
@@ -76,7 +55,7 @@ public struct OnboardingModalView: View {
                         
                         if !viewModel.hasFDA {
                             Button("Comprobar") {
-                                viewModel.refreshSystemStats()
+                                viewModel.refreshPermissions()
                             }
                             .buttonStyle(.bordered)
                             

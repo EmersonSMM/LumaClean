@@ -108,8 +108,9 @@ public struct HistoryView: View {
                     }
                     Divider()
                     Button("Limpiar todo el historial", role: .destructive) {
-                        viewModel.clearAuditLogs()
-                    }
+                        purgeDaysTarget = 0
+                        showConfirmPurge = true
+}
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "clock.badge.xmark")
@@ -302,9 +303,9 @@ public struct HistoryView: View {
         .alert(isPresented: $showConfirmPurge) {
             Alert(
                 title: Text("Purgar Registros Antiguos"),
-                message: Text("¿Deseas eliminar definitivamente todos los registros de auditoría anteriores a \(purgeDaysTarget) días? Esta acción no se puede deshacer."),
+                message: Text(purgeDaysTarget == 0 ? "¿Deseas eliminar TODO el historial de auditoría? Esta acción no se puede deshacer." : "¿Deseas eliminar definitivamente todos los registros de auditoría anteriores a \(purgeDaysTarget) días? Esta acción no se puede deshacer."),
                 primaryButton: .destructive(Text("Purgar")) {
-                    viewModel.purgeOldHistory(days: purgeDaysTarget)
+                    if purgeDaysTarget == 0 { viewModel.clearAuditLogs() } else { viewModel.purgeOldHistory(days: purgeDaysTarget) }
                 },
                 secondaryButton: .cancel(Text("Cancelar"))
             )

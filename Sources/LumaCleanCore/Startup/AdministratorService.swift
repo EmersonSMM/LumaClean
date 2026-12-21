@@ -142,6 +142,18 @@ public final class AdministratorService {
         """
     }
 
+    /// Orden fija, sin datos del usuario, con el diálogo de contraseña de macOS.
+    public func restartDNSResponder() -> (success: Bool, message: String) {
+        do {
+            let result = try authorizer("/usr/bin/killall -HUP mDNSResponder && /bin/echo LUMACLEAN_ADMIN_OK")
+            if result.output.contains("(-128)") { return (false, "Autorización cancelada. La caché de mDNSResponder no se vació.") }
+            try Self.validateResponse(result)
+            return (true, "Caché DNS vaciada por completo.")
+        } catch {
+            return (false, error.localizedDescription)
+        }
+    }
+
     public static func validateResponse(_ result: ServiceCommandResult) throws {
         guard result.status == 0 && result.output.split(whereSeparator: \.isNewline).contains("LUMACLEAN_ADMIN_OK") else {
             if result.output.contains("(-128)") { throw FileOperationError.rejected("Autorización cancelada; no se modificó el servicio") }

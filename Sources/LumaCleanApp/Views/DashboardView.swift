@@ -11,10 +11,7 @@ public struct DashboardView: View {
     
     public var body: some View {
         VStack(spacing: 0) {
-            if !viewModel.hasFDA {
-                FDAOnboardingBanner(viewModel: viewModel)
-            }
-            
+
             ScrollView {
                 VStack(spacing: 24) {
                     // Header de Bienvenida
@@ -31,11 +28,11 @@ public struct DashboardView: View {
                         
                         // Botón de Purga Rápida de RAM inteligente con un clic
                         Button(action: {
-                            viewModel.purgeRAMSmart()
+                            viewModel.prepareRAMOptimization()
                         }) {
                             HStack(spacing: 6) {
                                 Image(systemName: "bolt.fill")
-                                Text(viewModel.isOptimizingRAM ? "Optimizando..." : "Purgar RAM (1-Clic)")
+                                Text(viewModel.isOptimizingRAM ? "Cerrando..." : "Liberar memoria")
                             }
                             .font(.system(size: 12, weight: .bold))
                             .padding(.horizontal, 14)
@@ -73,9 +70,9 @@ public struct DashboardView: View {
                         // Permisos y Salvaguardas
                         MetricTile(
                             icon: viewModel.hasFDA ? "checkmark.shield.fill" : "exclamationmark.shield.fill",
-                            color: viewModel.hasFDA ? theme.statusSuccess : theme.statusWarning,
+                            color: viewModel.hasFDA ? theme.statusSuccess : theme.textMuted,
                             title: "Seguridad y TCC",
-                            value: viewModel.hasFDA ? "Acceso Total Activo" : "Acceso Parcial",
+                            value: viewModel.hasFDA ? "Acceso Total Activo" : "Sin Acceso Total",
                             subtitle: viewModel.useTrash ? "Destino: Papelera" : "Destino: Purga Inmediata"
                         )
                     }

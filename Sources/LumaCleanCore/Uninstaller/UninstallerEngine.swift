@@ -49,17 +49,28 @@ public struct LumaAppFile: Identifiable, Hashable {
     public let size: Int64
     public let type: LumaAppFileType
     public var isSelected: Bool
-    
-    public init(url: URL, size: Int64, type: LumaAppFileType, isSelected: Bool = true) {
+    /// Coincide solo por el nombre visible: podría pertenecer a otra app.
+    public let matchedByName: Bool
+    /// No se puede borrar sin administrador, así que no se ofrece marcarlo.
+    public let requiresAdmin: Bool
+
+    public init(url: URL, size: Int64, type: LumaAppFileType, isSelected: Bool = true, matchedByName: Bool = false) {
         self.id = UUID()
         self.snapshot = try? FileSnapshot.capture(url)
         self.url = url
         self.name = url.lastPathComponent
         self.size = size
         self.type = type
-        self.isSelected = isSelected
+        self.matchedByName = matchedByName
+        self.requiresAdmin = type == .launchDaemons || (FileManager.default.fileExists(atPath: url.path) &&
+            !FileManager.default.isWritableFile(atPath: url.deletingLastPathComponent().path))
+        self.isSelected = isSelected && !matchedByName && !requiresAdmin
     }
-    
+
+    public var isCacheData: Bool {
+        !matchedByName && (type == .caches || type == .savedState || type == .webKit || type == .logs)
+    }
+
     public var formattedSize: String {
         ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
@@ -106,8 +117,11 @@ public struct LumaAppInfo: Identifiable, Hashable {
     }
     
     public var cacheOnlySize: Int64 {
-        relatedFiles.filter { $0.type == .caches || $0.type == .savedState || $0.type == .webKit || $0.type == .logs }
-            .reduce(0) { $0 + $1.size }
+        relatedFiles.filter { $0.isCacheData }.reduce(0) { $0 + $1.size }
+    }
+
+    public var selectedSize: Int64 {
+        relatedFiles.filter { $0.isSelected }.reduce(0) { $0 + $1.size }
     }
     
     public var formattedTotalSize: String {
@@ -116,6 +130,27 @@ public struct LumaAppInfo: Identifiable, Hashable {
     
     public var formattedCacheOnlySize: String {
         ByteCountFormatter.string(fromByteCount: cacheOnlySize, countStyle: .file)
+    }
+}
+
+/// Coincidencia estricta por identificador de paquete.
+public enum AppMatching {
+    /// `entry` es el nombre de un archivo en Library. Admite el identificador exacto o seguido de un punto,
+    /// salvo que pertenezca a otra app instalada con un identificador más específico.
+    public static func belongs(_ entry: String, to bundleID: String, otherIDs: Set<String>) -> Bool {
+        func matches(_ id: String) -> Bool {
+            let entry = entry.lowercased(), id = id.lowercased()
+            return entry == id || entry.hasPrefix(id + ".")
+        }
+        guard !bundleID.hasPrefix("unknown."), matches(bundleID) else { return false }
+        return !otherIDs.contains { $0.count > bundleID.count && matches($0) }
+    }
+
+    /// Contenedores compartidos: `group.<id>` o `<equipo>.<id>`.
+    public static func groupBelongs(_ entry: String, to bundleID: String) -> Bool {
+        guard !bundleID.hasPrefix("unknown.") else { return false }
+        let entry = entry.lowercased(), id = bundleID.lowercased()
+        return entry == id || entry.hasSuffix("." + id)
     }
 }
 
@@ -131,7 +166,10 @@ public final class UninstallerEngine {
     private func size(_ url: URL) -> Int64 { FileInventory.size(url, diagnostics: diagnostics, optional: true) }
     
     private let serviceController: ServiceController
-    public init(serviceController: ServiceController = ServiceController()) { self.serviceController = serviceController }
+    private let scope: DeletionScope
+    public init(serviceController: ServiceController = ServiceController(), scope: DeletionScope = .uninstaller()) {
+        self.serviceController = serviceController; self.scope = scope
+    }
     
     public func scanInstalledApps(
         progress: @escaping (String, Double) -> Void
@@ -154,6 +192,7 @@ public final class UninstallerEngine {
             }
         }
         
+        let installedIDs = Set(appURLs.compactMap { Bundle(url: $0)?.bundleIdentifier })
         var apps: [LumaAppInfo] = []
         let total = Double(appURLs.count)
         
@@ -163,7 +202,7 @@ public final class UninstallerEngine {
             let frac = total > 0 ? Double(index) / total : 0
             progress("Analizando \(appURL.deletingPathExtension().lastPathComponent)...", frac)
             
-            if let appInfo = analyzeApp(at: appURL) {
+            if let appInfo = analyzeApp(at: appURL, installedIDs: installedIDs) {
                 apps.append(appInfo)
             }
         }
@@ -172,7 +211,7 @@ public final class UninstallerEngine {
         return apps.sorted { $0.totalSize > $1.totalSize }
     }
     
-    private func analyzeApp(at appURL: URL) -> LumaAppInfo? {
+    private func analyzeApp(at appURL: URL, installedIDs: Set<String>) -> LumaAppInfo? {
         guard let bundle = Bundle(url: appURL) else { return nil }
         
         let bundleID = bundle.bundleIdentifier ?? "unknown.\(appURL.deletingPathExtension().lastPathComponent)"
@@ -210,71 +249,43 @@ public final class UninstallerEngine {
         ]
         
         let whitelist = SettingsManager.shared.settings.whitelist
+        var seen = Set<String>()
         for (path, type) in pathsToCheck {
-            do {
-                let (isSafe, _) = SecurityGuard.validate(url: path, whitelist: whitelist)
-                if isSafe {
-                    let size = size(path)
-                    if size > 0 {
-                        relatedFiles.append(LumaAppFile(url: path, size: size, type: type, isSelected: !isProtected))
-                    }
-                }
+            guard SecurityGuard.validate(url: path, whitelist: whitelist).isSafe,
+                  seen.insert(path.path.lowercased()).inserted else { continue }
+            let entry = path.lastPathComponent
+            let byName = entry.lowercased() == name.lowercased() && entry.lowercased() != bundleID.lowercased()
+            let size = size(path)
+            if size > 0 {
+                relatedFiles.append(LumaAppFile(url: path, size: size, type: type, isSelected: !isProtected, matchedByName: byName))
             }
         }
-        
-        // 3. Escaneo exhaustivo de LaunchAgents y LaunchDaemons relacionados
+
+        // Servicios y helpers: solo por identificador, nunca por fragmentos del nombre.
         let serviceDirs: [(URL, LumaAppFileType)] = [
             (home.appendingPathComponent("Library/LaunchAgents"), .launchAgents),
             (URL(fileURLWithPath: "/Library/LaunchAgents"), .launchAgents),
-            (URL(fileURLWithPath: "/Library/LaunchDaemons"), .launchDaemons)
+            (URL(fileURLWithPath: "/Library/LaunchDaemons"), .launchDaemons),
+            (URL(fileURLWithPath: "/Library/PrivilegedHelperTools"), .privilegedHelpers)
         ]
-        
-        for (sDir, sType) in serviceDirs {
-            do {
-                let files = contents(sDir)
-                for file in files where file.pathExtension == "plist" {
-                    let fname = file.lastPathComponent
-                    if fname.localizedCaseInsensitiveContains(bundleID) ||
-                       fname.localizedCaseInsensitiveContains(name) ||
-                       fname.hasPrefix(bundleID) {
-                        let size = size(file)
-                        relatedFiles.append(LumaAppFile(url: file, size: max(512, size), type: sType, isSelected: !isProtected && fname.hasPrefix(bundleID + ".")))
-                    }
-                }
+        let otherIDs = installedIDs.subtracting([bundleID])
+        for (directory, type) in serviceDirs {
+            for file in contents(directory) where AppMatching.belongs(file.lastPathComponent, to: bundleID, otherIDs: otherIDs) {
+                relatedFiles.append(LumaAppFile(url: file, size: max(512, size(file)), type: type,
+                                                isSelected: !isProtected && type == .launchAgents))
             }
         }
-        
-        // 4. Escaneo de PrivilegedHelperTools
-        let privDir = URL(fileURLWithPath: "/Library/PrivilegedHelperTools")
-        do {
-                let helpers = contents(privDir)
-            for helper in helpers {
-                let hname = helper.lastPathComponent
-                if hname.localizedCaseInsensitiveContains(bundleID) || hname.localizedCaseInsensitiveContains(name) {
-                    let size = size(helper)
-                    relatedFiles.append(LumaAppFile(url: helper, size: size, type: .privilegedHelpers, isSelected: false))
-                }
+
+        // Los contenedores compartidos pueden servir a otras apps: se ofrecen sin marcar.
+        for group in contents(home.appendingPathComponent("Library/Group Containers", isDirectory: true))
+        where AppMatching.groupBelongs(group.lastPathComponent, to: bundleID) {
+            guard SecurityGuard.validate(url: group, whitelist: whitelist).isSafe else { continue }
+            let size = size(group)
+            if size > 0 {
+                relatedFiles.append(LumaAppFile(url: group, size: size, type: .groupContainers, isSelected: false))
             }
         }
-        
-        // 5. Group Containers
-        let groupContainersURL = home.appendingPathComponent("Library/Group Containers", isDirectory: true)
-        do {
-                let groups = contents(groupContainersURL)
-            for group in groups {
-                if group.lastPathComponent.localizedCaseInsensitiveContains(bundleID) ||
-                   group.lastPathComponent.localizedCaseInsensitiveContains(name) {
-                    let (isSafe, _) = SecurityGuard.validate(url: group, whitelist: whitelist)
-                    if isSafe {
-                        let size = size(group)
-                        if size > 0 {
-                            relatedFiles.append(LumaAppFile(url: group, size: size, type: .groupContainers, isSelected: false))
-                        }
-                    }
-                }
-            }
-        }
-        
+
         return LumaAppInfo(
             bundleIdentifier: bundleID,
             name: name,
@@ -325,9 +336,10 @@ public final class UninstallerEngine {
         
         let settings = SettingsManager.shared.settings
         let selectedFiles = app.relatedFiles.filter { $0.isSelected }
-        do {
+        guard !selectedFiles.isEmpty else { return (0, ["No hay elementos marcados."], 0) }
+do {
             for file in selectedFiles {
-                try FileOperations.validateTree(file.url, settings: settings)
+                try FileOperations.validateTree(file.url, settings: settings, scope: scope)
                 guard let snapshot = file.snapshot, try FileSnapshot.capture(file.url) == snapshot else { throw FileOperationError.rejected("El archivo cambió: \(file.url.path). Vuelve a escanear.") }
                 if !settings.dryRunMode && !fileManager.isWritableFile(atPath: file.url.deletingLastPathComponent().path) { throw FileOperationError.rejected("Requiere permisos de administrador: \(file.url.path)") }
                 if file.type == .launchDaemons { throw FileOperationError.rejected("Un LaunchDaemon requiere administrador; no hay helper privilegiado instalado.") }
@@ -369,15 +381,13 @@ public final class UninstallerEngine {
     
     /// Limpia exclusivamente la caché y archivos temporales de la app sin desinstalarla
     public func cleanAppCacheOnly(app: LumaAppInfo) async -> (cleanedBytes: Int64, errors: [String]) {
-        let cacheFiles = app.relatedFiles.filter {
-            $0.type == .caches || $0.type == .savedState || $0.type == .webKit || $0.type == .logs
-        }
+        let cacheFiles = app.relatedFiles.filter { $0.isCacheData }
         let (freed, errs) = await deleteFiles(cacheFiles, appName: "\(app.name) (Caché)")
         return (freed, errs)
     }
     
     private func deleteFiles(_ files: [LumaAppFile], appName: String) async -> (cleanedBytes: Int64, errors: [String]) {
         let targets = files.map { FileOperationTarget(url: $0.url, size: $0.size, snapshot: $0.snapshot) }
-        return FileOperations.run(targets, module: "Desinstalador", settings: SettingsManager.shared.settings)
+        return FileOperations.run(targets, module: "Desinstalador", settings: SettingsManager.shared.settings, scope: scope)
     }
 }

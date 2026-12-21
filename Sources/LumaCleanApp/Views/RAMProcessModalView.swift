@@ -17,7 +17,7 @@ public struct RAMProcessModalView: View {
                     Text("Optimización de Memoria RAM")
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(theme.textPrimary)
-                    Text("Selecciona los procesos opcionales a cerrar antes de purgar la memoria")
+                    Text("Marca las aplicaciones que quieres cerrar. Se pide un cierre normal, nunca forzado.")
                         .font(.system(size: 12))
                         .foregroundColor(theme.textSecondary)
                 }
@@ -99,7 +99,7 @@ public struct RAMProcessModalView: View {
                 }) {
                     HStack(spacing: 6) {
                         Image(systemName: "bolt.fill")
-                        Text("Cerrar Seleccionados y Purgar RAM")
+                        Text(viewModel.dryRunMode ? "Simular cierre" : "Cerrar Seleccionadas")
                     }
                     .font(.system(size: 13, weight: .bold))
                     .padding(.horizontal, 14)
@@ -109,6 +109,7 @@ public struct RAMProcessModalView: View {
                     .cornerRadius(7)
                 }
                 .buttonStyle(.plain)
+                .disabled(!viewModel.runningProcesses.contains { $0.isSelected })
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 16)

@@ -160,7 +160,7 @@ public struct DiskAnalyzerView: View {
                         .font(.system(size: 13))
                         .foregroundColor(theme.textSecondary)
                     Button("Cancelar") {
-                        viewModel.isDiskAnalyzing = false
+                        viewModel.resetDiskAnalyzerToIdle()
                     }
                     .buttonStyle(.bordered)
                     .tint(theme.accentLilac)
@@ -263,7 +263,8 @@ public struct DiskAnalyzerView: View {
                                         .clipShape(Circle())
                                 }
                                 .buttonStyle(.plain)
-                                .help("Eliminar y purgar este elemento")
+                                .disabled(!DeletionScope.userFiles().allows(child.url))
+                                .help("Eliminar este elemento. Las carpetas del sistema y de apps están protegidas.")
                             }
                             
                             Text(child.name)
@@ -298,9 +299,7 @@ public struct DiskAnalyzerView: View {
                         )
                         .contentShape(Rectangle())
                         .onTapGesture {
-                            if child.isDirectory && !child.children.isEmpty {
-                                viewModel.drillDown(into: child)
-                            }
+                            viewModel.drillDown(into: child)
                         }
                     }
                 }
@@ -376,9 +375,10 @@ public struct DiskAnalyzerView: View {
                             .cornerRadius(6)
                     }
                     .buttonStyle(.plain)
-                    .help("Eliminar permanentemente")
+                    .disabled(!DeletionScope.userFiles().allows(child.url))
+                                .help("Eliminar este elemento. Las carpetas del sistema y de apps están protegidas.")
                     
-                    if child.isDirectory && !child.children.isEmpty {
+                    if child.isDirectory && !child.isPermissionDenied && child.sizeBytes > 0 {
                         Button(action: {
                             viewModel.drillDown(into: child)
                         }) {
